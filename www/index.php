@@ -123,6 +123,8 @@ if ($cpVersion === '') {
     color:var(--cp-muted); font-weight:700; padding:10px 8px; background:var(--cp-bg); border-bottom:1px solid var(--cp-line); white-space:nowrap;
   }
   #cpWrap table.cp-tbl td{padding:7px 8px; border-bottom:1px solid var(--cp-line); vertical-align:middle}
+  /* Hover-help cue on column headers: dotted underline + help cursor. */
+  #cpWrap .cp-help{border-bottom:1px dotted currentColor; cursor:help}
   #cpWrap table.cp-tbl tr:last-child td{border-bottom:0}
   #cpWrap table.cp-tbl input[type=text],#cpWrap table.cp-tbl input[type=number],#cpWrap table.cp-tbl select{padding:6px 8px; border-radius:8px}
   #cpWrap td.cp-num input{width:74px}
@@ -268,8 +270,17 @@ if ($cpVersion === '') {
       <div class="cp-tablewrap">
         <table class="cp-tbl">
           <thead><tr>
-            <th>Label</th><th>ID</th><th>Preset / command</th><th>Args (JSON)</th>
-            <th>Mode</th><th>Lane</th><th>Cooldown&nbsp;(s)</th><th>Duration&nbsp;(s)</th><th>Public</th><th>Image</th><th></th>
+            <th><span class="cp-help" title="The button text your visitors see, e.g. &quot;Make Santa Wave&quot;.">Label</span></th>
+            <th><span class="cp-help" title="Internal id, also used in the embed URL. Leave blank to auto-fill it from the Label. Must be unique.">ID</span></th>
+            <th><span class="cp-help" title="What this control runs: pick a saved FPP Command Preset (it carries its own arguments), or an FPP Command. Manage presets/commands in FPP under Content Setup.">Preset / command</span></th>
+            <th><span class="cp-help" title="Only for a raw FPP Command (a preset carries its own). A JSON array of the command's arguments, in order, e.g. [&quot;Wave.fseq&quot;, false, true, true]. Leave blank for none.">Args (JSON)</span></th>
+            <th><span class="cp-help" title="overlay = runs on top of the running show without interrupting it (recommended). interrupt = takes over the show, like a Remote Falcon request.">Mode</span></th>
+            <th><span class="cp-help" title="A resource-group name. Presses in the SAME lane run one at a time (queued); different lanes run at the same time. Put controls that share a prop on the same lane so they can't collide. &quot;default&quot; is fine if unsure.">Lane</span></th>
+            <th><span class="cp-help" title="Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.">Cooldown&nbsp;(s)</span></th>
+            <th><span class="cp-help" title="How long the effect runs before its lane is free again. Used to pace the queue when a press has no natural end (e.g. a looping overlay). 0 = treat as instant.">Duration&nbsp;(s)</span></th>
+            <th><span class="cp-help" title="If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.">Public</span></th>
+            <th><span class="cp-help" title="Optional button background image (premium). PNG, JPG, WEBP or GIF, up to 512 KB.">Image</span></th>
+            <th></th>
           </tr></thead>
           <tbody id="cpCmdBody"></tbody>
         </table>
@@ -383,15 +394,15 @@ function cpRefreshCmdSelects(){
 function cpRow(c = {}) {
   const tr = document.createElement('tr');
   const cell = (html) => { const td = document.createElement('td'); td.innerHTML = html; return td; };
-  tr.appendChild(cell('<input type="text" class="f-label">'));
-  tr.appendChild(cell('<input type="text" class="f-id">'));
-  tr.appendChild(cell('<select class="f-cmd"></select>'));
-  tr.appendChild(cell('<input type="text" class="f-args" placeholder="[]">'));
-  tr.appendChild(cell('<select class="f-mode"><option value="overlay">overlay</option><option value="interrupt">interrupt</option></select>'));
-  tr.appendChild(cell('<input type="text" class="f-lane" value="default">'));
-  const t7 = cell('<input type="number" class="f-cool" min="0" value="0">'); t7.className='cp-num'; tr.appendChild(t7);
-  const t8 = cell('<input type="number" class="f-dur" min="0" value="0">'); t8.className='cp-num'; tr.appendChild(t8);
-  const t9 = cell('<input type="checkbox" class="f-pub" checked>'); t9.className='cp-chk'; tr.appendChild(t9);
+  tr.appendChild(cell('<input type="text" class="f-label" title="The button text your visitors see, e.g. &quot;Make Santa Wave&quot;.">'));
+  tr.appendChild(cell('<input type="text" class="f-id" title="Internal id, also used in the embed URL. Leave blank to auto-fill it from the Label. Must be unique.">'));
+  tr.appendChild(cell('<select class="f-cmd" title="Pick a saved FPP Command Preset (it carries its own arguments), or an FPP Command. Manage these in FPP under Content Setup."></select>'));
+  tr.appendChild(cell('<input type="text" class="f-args" placeholder="[]" title="Only for a raw FPP Command (a preset carries its own). A JSON array of arguments in order, e.g. [&quot;Wave.fseq&quot;, false, true, true]. Leave blank for none.">'));
+  tr.appendChild(cell('<select class="f-mode" title="overlay = runs on top of the show without interrupting it (recommended). interrupt = takes over the show."><option value="overlay">overlay</option><option value="interrupt">interrupt</option></select>'));
+  tr.appendChild(cell('<input type="text" class="f-lane" value="default" title="Resource-group name. Same lane = presses run one at a time (queued); different lanes run at once. Put controls that share a prop on the same lane. &quot;default&quot; is fine if unsure.">'));
+  const t7 = cell('<input type="number" class="f-cool" min="0" value="0" title="Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.">'); t7.className='cp-num'; tr.appendChild(t7);
+  const t8 = cell('<input type="number" class="f-dur" min="0" value="0" title="How long the effect runs before its lane frees up. Paces the queue when a press has no natural end. 0 = treat as instant.">'); t8.className='cp-num'; tr.appendChild(t8);
+  const t9 = cell('<input type="checkbox" class="f-pub" checked title="If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.">'); t9.className='cp-chk'; tr.appendChild(t9);
   const t10 = cell(
     '<div class="cp-imgwrap">'
     + '<img class="f-imgprev" alt="" style="display:none;width:34px;height:34px;object-fit:cover;border-radius:6px;vertical-align:middle">'
