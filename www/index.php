@@ -142,6 +142,20 @@ if ($cpVersion === '') {
   .cp-sdtimes input{font-size:13px; padding:4px 6px; border:1px solid var(--cp-line); border-radius:7px;
     background:var(--cp-field); color:var(--cp-ink)}
   .cp-sdbtns{display:flex; justify-content:space-between; margin-top:12px}
+  /* Command editor: one card per command (replaces the cramped wide table). */
+  #cpWrap .cp-cmds{display:flex; flex-direction:column; gap:12px}
+  #cpWrap .cp-cmd{border:1px solid var(--cp-line); border-radius:12px; padding:14px 15px; background:var(--cp-bg)}
+  #cpWrap .cp-cmd-head{display:flex; align-items:center; gap:10px; margin-bottom:13px}
+  #cpWrap .cp-cmd-head .f-label{flex:1; font-size:15px; font-weight:600}
+  #cpWrap .cp-cmd-head .cp-rm{flex:0 0 auto; font-size:20px; padding:6px 10px}
+  #cpWrap .cp-cmd-body{display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:12px 14px; align-items:end}
+  #cpWrap .cp-fld{display:flex; flex-direction:column; gap:5px; min-width:0}
+  #cpWrap .cp-fld-wide{grid-column:1 / -1}
+  #cpWrap .cp-flab{font-size:11px; letter-spacing:.04em; text-transform:uppercase; color:var(--cp-muted); font-weight:700; cursor:help}
+  #cpWrap .cp-fld-pub{justify-content:flex-end}
+  #cpWrap .cp-switch2{display:inline-flex; align-items:center; gap:7px; font-size:13px; cursor:pointer; padding:7px 0}
+  #cpWrap .cp-switch2 input{width:auto; margin:0}
+  #cpWrap .cp-imgwrap{display:flex; align-items:center; gap:7px; flex-wrap:wrap}
   #cpWrap table.cp-tbl tr:last-child td{border-bottom:0}
   #cpWrap table.cp-tbl input[type=text],#cpWrap table.cp-tbl input[type=number],#cpWrap table.cp-tbl select{padding:6px 8px; border-radius:8px}
   #cpWrap td.cp-num input{width:74px}
@@ -284,25 +298,7 @@ if ($cpVersion === '') {
     <section class="cp-card" id="cpCardCmd">
       <h2><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9h6M7 13h10"/></svg>Exposed commands</h2>
       <p class="cp-sub">Only commands you add here can be triggered. For each one, pick a <b>Command Preset</b> you built in FPP (Content&nbsp;Setup&nbsp;&rarr;&nbsp;Command&nbsp;Presets &mdash; easiest, no JSON) or a raw FPP command with its arguments. What you pick stays on this player &mdash; the relay only learns the label, lane, cooldown, duration and (optional) button image.</p>
-      <div class="cp-tablewrap">
-        <table class="cp-tbl">
-          <thead><tr>
-            <th><span class="cp-help" title="The button text your visitors see, e.g. &quot;Make Santa Wave&quot;.">Label</span></th>
-            <th><span class="cp-help" title="Internal id, also used in the embed URL. Leave blank to auto-fill it from the Label. Must be unique.">ID</span></th>
-            <th><span class="cp-help" title="What this control runs: pick a saved FPP Command Preset (it carries its own arguments), or an FPP Command. Manage presets/commands in FPP under Content Setup.">Preset / command</span></th>
-            <th><span class="cp-help" title="Only for a raw FPP Command (a preset carries its own). A JSON array of the command's arguments, in order, e.g. [&quot;Wave.fseq&quot;, false, true, true]. Leave blank for none.">Args (JSON)</span></th>
-            <th><span class="cp-help" title="overlay = runs on top of the running show without interrupting it (recommended). interrupt = takes over the show, like a Remote Falcon request.">Mode</span></th>
-            <th><span class="cp-help" title="A resource-group name. Presses in the SAME lane run one at a time (queued); different lanes run at the same time. Put controls that share a prop on the same lane so they can't collide. &quot;default&quot; is fine if unsure.">Lane</span></th>
-            <th><span class="cp-help" title="Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.">Cooldown&nbsp;(s)</span></th>
-            <th><span class="cp-help" title="How long the effect runs before its lane is free again. Used to pace the queue when a press has no natural end (e.g. a looping overlay). 0 = treat as instant.">Duration&nbsp;(s)</span></th>
-            <th><span class="cp-help" title="If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.">Public</span></th>
-            <th><span class="cp-help" title="Optional (premium): limit this control to certain days/hours. Outside its window visitors see it disabled with a 'Back &lt;when&gt;' note. Times use the Show time zone set below. Leave as 'Always' for no limit.">Schedule</span></th>
-            <th><span class="cp-help" title="Optional button background image (premium). PNG, JPG, WEBP, GIF or SVG, up to 512 KB. SVG scales crispest.">Image</span></th>
-            <th></th>
-          </tr></thead>
-          <tbody id="cpCmdBody"></tbody>
-        </table>
-      </div>
+      <div id="cpCmdBody" class="cp-cmds"></div>
       <button type="button" class="cp-add" onclick="cpAddRow()">+ Add command</button>
       <p class="cp-sub" style="margin:10px 0 0">Without a license key, a show can expose up to <b>3</b> controls and take <b>30</b> presses per hour (shared across all controls). A license key raises both limits. <b>Custom button images</b> are a licensed feature &mdash; add a PNG/JPG/WEBP/GIF (max 512&nbsp;KB) per control; free shows show plain text buttons.</p>
       <div style="margin:14px 0 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
@@ -388,13 +384,14 @@ function cpMkOpt(type, name){
 }
 // Show the Args box only for a raw command; a preset carries its own args.
 function cpSyncArgsVisibility(sel){
-  const tr=sel.closest('tr'); if(!tr) return;
-  const args=tr.querySelector('.f-args'); if(!args) return;
+  const card=sel.closest('.cp-cmd'); if(!card) return;
+  const args=card.querySelector('.f-args'); if(!args) return;
   const opt=sel.selectedOptions && sel.selectedOptions[0];
   const isPreset = opt && opt.dataset.type==='preset';
+  // A preset carries its own args, so hide the Args field entirely for presets
+  // (it's only meaningful for a raw FPP command).
+  const fld=args.closest('.cp-fld'); if(fld) fld.style.display = isPreset ? 'none' : '';
   args.disabled = !!isPreset;
-  args.placeholder = isPreset ? 'uses the preset' : '[]';
-  args.style.opacity = isPreset ? '0.45' : '';
   if(isPreset) args.value='';
 }
 // Build a row's dropdown (grouped presets + commands), keeping the saved value
@@ -425,49 +422,78 @@ function cpRefreshCmdSelects(){
   document.querySelectorAll('#cpCmdBody .f-cmd').forEach(sel => cpFillCmdSelect(sel, sel.value || sel.dataset.value || ''));
 }
 
+// A command is one card: a prominent Label + Runs picker at the top, then a
+// labeled grid of the rest (timing, behavior, schedule, image, visibility).
+// Field classes (.f-label, .f-cmd, ...) are unchanged so the collector and all
+// the wiring keep working.
+const CP_FLD = (cls, labelHtml, controlHtml, help) =>
+  '<div class="cp-fld ' + cls + '">'
+  + '<span class="cp-flab"' + (help ? ' title="' + help + '"' : '') + '>' + labelHtml + '</span>'
+  + controlHtml + '</div>';
 function cpRow(c = {}) {
-  const tr = document.createElement('tr');
-  const cell = (html) => { const td = document.createElement('td'); td.innerHTML = html; return td; };
-  tr.appendChild(cell('<input type="text" class="f-label" title="The button text your visitors see, e.g. &quot;Make Santa Wave&quot;.">'));
-  tr.appendChild(cell('<input type="text" class="f-id" title="Internal id, also used in the embed URL. Leave blank to auto-fill it from the Label. Must be unique.">'));
-  tr.appendChild(cell('<select class="f-cmd" title="Pick a saved FPP Command Preset (it carries its own arguments), or an FPP Command. Manage these in FPP under Content Setup."></select>'));
-  tr.appendChild(cell('<input type="text" class="f-args" placeholder="[]" title="Only for a raw FPP Command (a preset carries its own). A JSON array of arguments in order, e.g. [&quot;Wave.fseq&quot;, false, true, true]. Leave blank for none.">'));
-  tr.appendChild(cell('<select class="f-mode" title="overlay = runs on top of the show without interrupting it (recommended). interrupt = takes over the show."><option value="overlay">overlay</option><option value="interrupt">interrupt</option></select>'));
-  tr.appendChild(cell('<input type="text" class="f-lane" value="default" title="Resource-group name. Same lane = presses run one at a time (queued); different lanes run at once. Put controls that share a prop on the same lane. &quot;default&quot; is fine if unsure.">'));
-  const t7 = cell('<input type="number" class="f-cool" min="0" value="0" title="Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.">'); t7.className='cp-num'; tr.appendChild(t7);
-  const t8 = cell('<input type="number" class="f-dur" min="0" value="0" title="How long the effect runs before its lane frees up. Paces the queue when a press has no natural end. 0 = treat as instant.">'); t8.className='cp-num'; tr.appendChild(t8);
-  const t9 = cell('<input type="checkbox" class="f-pub" checked title="If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.">'); t9.className='cp-chk'; tr.appendChild(t9);
-  const tSched = cell(
-    '<input type="hidden" class="f-sched">'
-    + '<button type="button" class="cp-btn ghost f-schedbtn" title="Set days/hours this control is available" style="padding:4px 8px;font-size:12px;white-space:nowrap">Always</button>');
-  tSched.className = 'cp-schedcell'; tr.appendChild(tSched);
-  const t10 = cell(
-    '<div class="cp-imgwrap">'
-    + '<img class="f-imgprev" alt="" style="display:none;width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle">'
-    + '<input type="hidden" class="f-img">'
-    + '<input type="file" class="f-imgfile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" style="display:none">'
-    + '<button type="button" class="cp-btn ghost f-imgbtn" style="padding:4px 8px;font-size:12px">Add</button>'
-    + '<button type="button" class="cp-btn ghost f-imgclr" title="Remove image" style="display:none;padding:4px 8px;font-size:12px">&times;</button>'
-    + '</div>');
-  t10.className = 'cp-imgcell'; tr.appendChild(t10);
-  tr.appendChild(cell('<button type="button" class="cp-rm" title="Remove" onclick="this.closest(\'tr\').remove()">&times;</button>'));
-  tr.querySelector('.f-label').value = c.label || '';
-  tr.querySelector('.f-id').value = c.id || '';
-  tr.querySelector('.f-args').value = (c.args && c.args.length) ? JSON.stringify(c.args) : '';
-  cpFillCmdSelect(tr.querySelector('.f-cmd'),
+  const card = document.createElement('div');
+  card.className = 'cp-cmd';
+  card.innerHTML =
+    '<div class="cp-cmd-head">'
+      + '<input type="text" class="f-label" placeholder="Button label — e.g. Make Santa Wave" title="The button text your visitors see.">'
+      + '<button type="button" class="cp-rm" title="Remove this command" aria-label="Remove command" onclick="this.closest(\'.cp-cmd\').remove()">&times;</button>'
+    + '</div>'
+    + '<div class="cp-cmd-body">'
+      + CP_FLD('cp-fld-wide', 'Runs',
+          '<select class="f-cmd"></select>',
+          'What this control runs: pick a saved FPP Command Preset (it carries its own arguments), or an FPP Command. Manage these in FPP under Content Setup.')
+      + CP_FLD('cp-fld-wide f-argsfld', 'Args (JSON)',
+          '<input type="text" class="f-args" placeholder="[]">',
+          'Only for a raw FPP Command (a preset carries its own). A JSON array of arguments in order, e.g. [&quot;Wave.fseq&quot;, false, true, true]. Leave blank for none.')
+      + CP_FLD('', 'Mode',
+          '<select class="f-mode"><option value="overlay">overlay</option><option value="interrupt">interrupt</option></select>',
+          'overlay = runs on top of the show without interrupting it (recommended). interrupt = takes over the show, like a Remote Falcon request.')
+      + CP_FLD('', 'Lane',
+          '<input type="text" class="f-lane" value="default">',
+          'Resource-group name. Same lane = presses run one at a time (queued); different lanes run at once. Put controls that share a prop on the same lane. &quot;default&quot; is fine if unsure.')
+      + CP_FLD('', 'Cooldown (s)',
+          '<input type="number" class="f-cool" min="0" value="0">',
+          'Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.')
+      + CP_FLD('', 'Duration (s)',
+          '<input type="number" class="f-dur" min="0" value="0">',
+          'How long the effect runs before its lane frees up. Paces the queue when a press has no natural end. 0 = treat as instant.')
+      + CP_FLD('', 'ID',
+          '<input type="text" class="f-id" placeholder="auto from label">',
+          'Internal id, also used in the embed URL. Leave blank to auto-fill it from the Label. Must be unique.')
+      + CP_FLD('', 'Schedule',
+          '<span class="cp-schedcell"><input type="hidden" class="f-sched">'
+            + '<button type="button" class="cp-btn ghost f-schedbtn" title="Set days/hours this control is available" style="padding:6px 10px;font-size:13px;white-space:nowrap">Always</button></span>',
+          'Optional (premium): limit this control to certain days/hours. Outside its window visitors see it disabled with a &quot;Back &lt;when&gt;&quot; note. Times use the Show time zone below.')
+      + CP_FLD('', 'Image',
+          '<div class="cp-imgwrap">'
+            + '<img class="f-imgprev" alt="" style="display:none;width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle">'
+            + '<input type="hidden" class="f-img">'
+            + '<input type="file" class="f-imgfile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" style="display:none">'
+            + '<button type="button" class="cp-btn ghost f-imgbtn" style="padding:6px 10px;font-size:13px">Add</button>'
+            + '<button type="button" class="cp-btn ghost f-imgclr" title="Remove image" style="display:none;padding:6px 9px;font-size:13px">&times;</button>'
+          + '</div>',
+          'Optional button background image (premium). PNG, JPG, WEBP, GIF or SVG, up to 512 KB. SVG scales crispest.')
+      + CP_FLD('cp-fld-pub', 'Public',
+          '<label class="cp-switch2"><input type="checkbox" class="f-pub" checked><span>Visible to visitors</span></label>',
+          'If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.')
+    + '</div>';
+  card.querySelector('.f-label').value = c.label || '';
+  card.querySelector('.f-id').value = c.id || '';
+  card.querySelector('.f-args').value = (c.args && c.args.length) ? JSON.stringify(c.args) : '';
+  cpFillCmdSelect(card.querySelector('.f-cmd'),
     c.preset ? ('preset:'+c.preset) : (c.fppCommand ? ('cmd:'+c.fppCommand) : ''));
-  tr.querySelector('.f-mode').value = (c.mode === 'interrupt') ? 'interrupt' : 'overlay';
-  tr.querySelector('.f-lane').value = c.lane || 'default';
-  tr.querySelector('.f-cool').value = c.cooldownSec || 0;
-  tr.querySelector('.f-dur').value = c.durationSec || 0;
-  tr.querySelector('.f-pub').checked = (c.publicSafe !== false);
-  tr.querySelector('.f-img').value = c.image || '';
-  cpImgRender(tr);
-  cpImgWire(tr);
-  tr.querySelector('.f-sched').value = (c.schedule && typeof c.schedule==='object') ? JSON.stringify(c.schedule) : '';
-  cpSchedRender(tr);
-  cpSchedWire(tr);
-  return tr;
+  card.querySelector('.f-mode').value = (c.mode === 'interrupt') ? 'interrupt' : 'overlay';
+  card.querySelector('.f-lane').value = c.lane || 'default';
+  card.querySelector('.f-cool').value = c.cooldownSec || 0;
+  card.querySelector('.f-dur').value = c.durationSec || 0;
+  card.querySelector('.f-pub').checked = (c.publicSafe !== false);
+  card.querySelector('.f-img').value = c.image || '';
+  cpImgRender(card);
+  cpImgWire(card);
+  card.querySelector('.f-sched').value = (c.schedule && typeof c.schedule==='object') ? JSON.stringify(c.schedule) : '';
+  cpSchedRender(card);
+  cpSchedWire(card);
+  return card;
 }
 function cpAddRow(c){ document.getElementById('cpCmdBody').appendChild(cpRow(c)); }
 
@@ -579,7 +605,7 @@ function cpSchedApply(clear){
 
 function cpCollect(){
   const rows=[];
-  document.querySelectorAll('#cpCmdBody tr').forEach(tr=>{
+  document.querySelectorAll('#cpCmdBody .cp-cmd').forEach(tr=>{
     const v=(s)=>tr.querySelector(s);
     const label=v('.f-label').value.trim();
     const sel=v('.f-cmd'); const opt=sel.selectedOptions && sel.selectedOptions[0];
