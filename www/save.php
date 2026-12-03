@@ -38,6 +38,7 @@ function cpDefaultConfig() {
     "location" => ["enabled" => false, "lat" => null, "lon" => null,
                    "radiusM" => 300, "toleranceM" => 50, "onDenied" => "strict"],
     "turnstileRequired" => false,
+    "showTz" => "",
     "widget" => ["buttonColor" => "", "textColor" => "", "headline" => ""],
     "ui" => ["onboardingSeen" => false, "onboardingTourEnabled" => true],
   ];
@@ -78,6 +79,44 @@ if (isset($_POST['locOnDenied']))
 
 // ---- Bot protection (human check) ----
 $cfg['turnstileRequired'] = !empty($_POST['tsRequired']);
+
+// ---- Show time zone (for per-control schedules; premium) ----
+// Stored as an IANA name (e.g. "America/New_York"). Accept only a plausible
+// name so it can't smuggle anything into the relay payload; the relay re-checks
+// it against Intl and falls back to UTC if it's bogus.
+if (isset($_POST['showTz'])) {
+  $tz = trim((string)$_POST['showTz']);
+  $cfg['showTz'] = preg_match('#^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$#', $tz) ? $tz : "";
+}
+
+// Sanitize one per-control schedule {days:[0..6], start:"HH:MM", end:"HH:MM"}.
+// Returns null when it restricts nothing (treated as always-available).
+$cpSchedule = function ($s) {
+  if (!is_array($s)) return null;
+  $days = [];
+  if (isset($s['days']) && is_array($s['days'])) {
+    foreach ($s['days'] as $d) {
+      if (is_numeric($d)) { $d = (int)$d; if ($d >= 0 && $d <= 6) $days[$d] = true; }
+    }
+  }
+  $days = array_keys($days); sort($days);
+  $hm = function ($v) {
+    if (!is_string($v) && !is_numeric($v)) return "";
+    if (!preg_match('/^(\d{1,2}):(\d{2})$/', trim((string)$v), $m)) return "";
+    $h = (int)$m[1]; $mi = (int)$m[2];
+    if ($h > 23 || $mi > 59) return "";
+    return sprintf('%02d:%02d', $h, $mi);
+  };
+  $start = $hm($s['start'] ?? '');
+  $end   = $hm($s['end'] ?? '');
+  $everyDay = (count($days) === 0 || count($days) === 7);
+  if ($everyDay && $start === "" && $end === "") return null;
+  $out = [];
+  if (!$everyDay) $out['days'] = array_values($days);
+  if ($start !== "") $out['start'] = $start;
+  if ($end !== "")   $out['end']   = $end;
+  return $out ?: null;
+};
 
 // ---- Widget appearance (premium; relay ignores it on the free tier) ----
 // Validate here too so the stored config stays clean even before the relay
@@ -142,7 +181,10 @@ if (isset($_POST['commandsJson'])) {
     $image = trim((string)($c['image'] ?? ''));
     if (!preg_match('#^/img/[A-Za-z0-9._/%-]{1,200}$#', $image)) $image = '';
 
-    $clean[] = [
+    // Per-control schedule (premium; relay enforces the gate + premium check).
+    $schedule = $cpSchedule($c['schedule'] ?? null);
+
+    $row = [
       "id"          => $id,
       "label"       => cpClean(trim($c['label'] ?? $id)),
       "preset"      => $preset,
@@ -155,6 +197,8 @@ if (isset($_POST['commandsJson'])) {
       "publicSafe"  => !empty($c['publicSafe']),
       "image"       => $image,
     ];
+    if ($schedule !== null) $row["schedule"] = $schedule;
+    $clean[] = $row;
   }
   $cfg['commands'] = $clean;
 }

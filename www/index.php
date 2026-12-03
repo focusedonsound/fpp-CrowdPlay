@@ -15,6 +15,7 @@ $holdSec    = $cfg['poll']['holdSec'] ?? 25;
 $loc        = $cfg['location'] ?? [];
 $widget     = $cfg['widget']   ?? [];
 $commands   = $cfg['commands']  ?? [];
+$showTz     = $cfg['showTz']    ?? '';
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
 $configured = ($relayUrl !== '' && $showId !== '');
 $ui = $cfg['ui'] ?? [];
@@ -125,6 +126,22 @@ if ($cpVersion === '') {
   #cpWrap table.cp-tbl td{padding:7px 8px; border-bottom:1px solid var(--cp-line); vertical-align:middle}
   /* Hover-help cue on column headers: dotted underline + help cursor. */
   #cpWrap .cp-help{border-bottom:1px dotted currentColor; cursor:help}
+  /* Per-control schedule: summary button + floating editor popover. */
+  #cpWrap .f-schedbtn.on{border-color:var(--cp-brand); color:var(--cp-brand); font-weight:600}
+  .cp-schedpop{position:absolute; z-index:1000; background:var(--cp-card); color:var(--cp-ink);
+    border:1px solid var(--cp-line); border-radius:12px; box-shadow:0 14px 34px -12px rgba(0,0,0,.45);
+    padding:13px; width:256px; font-size:13px}
+  .cp-schedttl{font-weight:600; margin-bottom:7px}
+  .cp-sddays{display:flex; gap:5px; flex-wrap:wrap}
+  .cp-sd{display:inline-flex; align-items:center; gap:4px; font-size:12px; border:1px solid var(--cp-line);
+    border-radius:7px; padding:4px 7px; cursor:pointer; user-select:none}
+  .cp-sd input{margin:0}
+  .cp-schedhint{font-size:11px; color:var(--cp-muted); margin:6px 0 0}
+  .cp-sdtimes{display:flex; gap:12px; margin-top:9px}
+  .cp-sdtimes label{display:flex; flex-direction:column; font-size:11px; gap:3px; color:var(--cp-muted)}
+  .cp-sdtimes input{font-size:13px; padding:4px 6px; border:1px solid var(--cp-line); border-radius:7px;
+    background:var(--cp-field); color:var(--cp-ink)}
+  .cp-sdbtns{display:flex; justify-content:space-between; margin-top:12px}
   #cpWrap table.cp-tbl tr:last-child td{border-bottom:0}
   #cpWrap table.cp-tbl input[type=text],#cpWrap table.cp-tbl input[type=number],#cpWrap table.cp-tbl select{padding:6px 8px; border-radius:8px}
   #cpWrap td.cp-num input{width:74px}
@@ -279,6 +296,7 @@ if ($cpVersion === '') {
             <th><span class="cp-help" title="Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.">Cooldown&nbsp;(s)</span></th>
             <th><span class="cp-help" title="How long the effect runs before its lane is free again. Used to pace the queue when a press has no natural end (e.g. a looping overlay). 0 = treat as instant.">Duration&nbsp;(s)</span></th>
             <th><span class="cp-help" title="If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.">Public</span></th>
+            <th><span class="cp-help" title="Optional (premium): limit this control to certain days/hours. Outside its window visitors see it disabled with a 'Back &lt;when&gt;' note. Times use the Show time zone set below. Leave as 'Always' for no limit.">Schedule</span></th>
             <th><span class="cp-help" title="Optional button background image (premium). PNG, JPG, WEBP, GIF or SVG, up to 512 KB. SVG scales crispest.">Image</span></th>
             <th></th>
           </tr></thead>
@@ -287,6 +305,22 @@ if ($cpVersion === '') {
       </div>
       <button type="button" class="cp-add" onclick="cpAddRow()">+ Add command</button>
       <p class="cp-sub" style="margin:10px 0 0">Without a license key, a show can expose up to <b>3</b> controls and take <b>30</b> presses per hour (shared across all controls). A license key raises both limits. <b>Custom button images</b> are a licensed feature &mdash; add a PNG/JPG/WEBP/GIF (max 512&nbsp;KB) per control; free shows show plain text buttons.</p>
+      <div style="margin:14px 0 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <label class="cp-lab" for="showTz" style="margin:0">Show time zone</label>
+        <?php
+          $tzList = ['America/New_York','America/Chicago','America/Denver','America/Phoenix',
+                     'America/Los_Angeles','America/Anchorage','Pacific/Honolulu','America/Toronto',
+                     'America/Halifax','America/Puerto_Rico','Europe/London','Europe/Paris',
+                     'Europe/Berlin','Australia/Sydney','Pacific/Auckland','UTC'];
+          if ($showTz !== '' && !in_array($showTz, $tzList, true)) array_unshift($tzList, $showTz);
+        ?>
+        <select id="showTz" name="showTz" style="max-width:260px">
+          <?php foreach ($tzList as $tz): ?>
+            <option value="<?= $h($tz) ?>" <?= ($showTz === $tz ? 'selected' : '') ?>><?= $h($tz) ?></option>
+          <?php endforeach; ?>
+        </select>
+        <span class="cp-muted" style="font-size:12px">Used for the per-control <b>Schedule</b> windows above.</span>
+      </div>
     </section>
 
     <!-- Widget appearance (premium) -->
@@ -403,6 +437,10 @@ function cpRow(c = {}) {
   const t7 = cell('<input type="number" class="f-cool" min="0" value="0" title="Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.">'); t7.className='cp-num'; tr.appendChild(t7);
   const t8 = cell('<input type="number" class="f-dur" min="0" value="0" title="How long the effect runs before its lane frees up. Paces the queue when a press has no natural end. 0 = treat as instant.">'); t8.className='cp-num'; tr.appendChild(t8);
   const t9 = cell('<input type="checkbox" class="f-pub" checked title="If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.">'); t9.className='cp-chk'; tr.appendChild(t9);
+  const tSched = cell(
+    '<input type="hidden" class="f-sched">'
+    + '<button type="button" class="cp-btn ghost f-schedbtn" title="Set days/hours this control is available" style="padding:4px 8px;font-size:12px;white-space:nowrap">Always</button>');
+  tSched.className = 'cp-schedcell'; tr.appendChild(tSched);
   const t10 = cell(
     '<div class="cp-imgwrap">'
     + '<img class="f-imgprev" alt="" style="display:none;width:34px;height:34px;object-fit:cover;border-radius:6px;vertical-align:middle">'
@@ -426,6 +464,9 @@ function cpRow(c = {}) {
   tr.querySelector('.f-img').value = c.image || '';
   cpImgRender(tr);
   cpImgWire(tr);
+  tr.querySelector('.f-sched').value = (c.schedule && typeof c.schedule==='object') ? JSON.stringify(c.schedule) : '';
+  cpSchedRender(tr);
+  cpSchedWire(tr);
   return tr;
 }
 function cpAddRow(c){ document.getElementById('cpCmdBody').appendChild(cpRow(c)); }
@@ -465,6 +506,73 @@ function cpImgWire(tr){
   };
 }
 
+// ---- Per-control schedule (premium). A small popover edits days + a start/end
+// time; the result is stored as JSON in the row's hidden .f-sched input and
+// summarised on the button. Times use the show time zone chosen below; the
+// relay enforces the window (and the premium gate) server-side.
+function cpT(hm){ const m=/^(\d{1,2}):(\d{2})$/.exec(hm||''); if(!m) return hm||''; let h=+m[1],mi=+m[2]; const ap=h<12?'a':'p'; let hh=h%12; if(hh===0)hh=12; return hh+(mi?(':'+(mi<10?'0'+mi:mi)):'')+ap; }
+function cpDaysLabel(days){ const D=['Su','Mo','Tu','We','Th','Fr','Sa']; const s=days.slice().sort((a,b)=>a-b);
+  const contiguous=(s[s.length-1]-s[0]+1)===s.length; if(contiguous && s.length>=3) return D[s[0]]+'–'+D[s[s.length-1]];
+  return s.map(d=>D[d]).join(','); }
+function cpSchedSummary(sch){
+  if(!sch||typeof sch!=='object') return 'Always';
+  const days=(sch.days&&sch.days.length&&sch.days.length<7)?sch.days:null;
+  const dayStr=days?cpDaysLabel(days):'';
+  let t=''; if(sch.start&&sch.end) t=cpT(sch.start)+'–'+cpT(sch.end);
+  else if(sch.start) t='from '+cpT(sch.start); else if(sch.end) t='until '+cpT(sch.end);
+  if(dayStr&&t) return dayStr+' '+t; if(dayStr) return dayStr; if(t) return t; return 'Always';
+}
+function cpSchedRead(tr){ const raw=tr.querySelector('.f-sched').value; if(!raw) return null; try{ return JSON.parse(raw); }catch(e){ return null; } }
+function cpSchedRender(tr){
+  const btn=tr.querySelector('.f-schedbtn'); const sum=cpSchedSummary(cpSchedRead(tr));
+  btn.textContent=sum; btn.classList.toggle('on', sum!=='Always');
+}
+function cpSchedWire(tr){ tr.querySelector('.f-schedbtn').onclick=function(){ cpSchedOpen(tr, this); }; }
+
+let _cpSchedPop=null, _cpSchedRow=null, _cpSchedBtn=null;
+function cpSchedPopEl(){
+  if(_cpSchedPop) return _cpSchedPop;
+  const p=document.createElement('div'); p.className='cp-schedpop'; p.style.display='none';
+  const D=['Sun','Mon','Tue','Wed','Thu','Fri','Sat']; let days='';
+  for(let i=0;i<7;i++){ days+='<label class="cp-sd"><input type="checkbox" class="cp-sd-cb" value="'+i+'">'+D[i].slice(0,2)+'</label>'; }
+  p.innerHTML='<div class="cp-schedttl">Available on</div><div class="cp-sddays">'+days+'</div>'
+    +'<div class="cp-schedhint">No day checked = every day</div>'
+    +'<div class="cp-sdtimes"><label>From<input type="time" class="cp-sd-start"></label><label>To<input type="time" class="cp-sd-end"></label></div>'
+    +'<div class="cp-schedhint">Both times blank = all day</div>'
+    +'<div class="cp-sdbtns"><button type="button" class="cp-btn ghost cp-sd-clear" style="padding:5px 10px;font-size:12px">Clear</button>'
+    +'<button type="button" class="cp-btn cp-sd-done" style="padding:5px 12px;font-size:12px">Done</button></div>';
+  document.body.appendChild(p);
+  p.querySelector('.cp-sd-clear').onclick=()=>cpSchedApply(true);
+  p.querySelector('.cp-sd-done').onclick=()=>cpSchedApply(false);
+  document.addEventListener('mousedown', (e)=>{ if(_cpSchedPop && _cpSchedPop.style.display!=='none' && !_cpSchedPop.contains(e.target) && e.target!==_cpSchedBtn) cpSchedClose(); });
+  _cpSchedPop=p; return p;
+}
+function cpSchedOpen(tr, btn){
+  const p=cpSchedPopEl(); _cpSchedRow=tr; _cpSchedBtn=btn;
+  const sch=cpSchedRead(tr)||{}; const days=sch.days||[];
+  p.querySelectorAll('.cp-sd-cb').forEach(cb=>{ cb.checked=days.indexOf(parseInt(cb.value,10))>=0; });
+  p.querySelector('.cp-sd-start').value=sch.start||''; p.querySelector('.cp-sd-end').value=sch.end||'';
+  p.style.display='block';
+  const r=btn.getBoundingClientRect(); const pw=p.offsetWidth||256;
+  let left=window.scrollX+r.left, top=window.scrollY+r.bottom+6;
+  const maxLeft=window.scrollX+document.documentElement.clientWidth-pw-8;
+  if(left>maxLeft) left=maxLeft; if(left<8) left=8;
+  p.style.left=left+'px'; p.style.top=top+'px';
+}
+function cpSchedClose(){ if(_cpSchedPop) _cpSchedPop.style.display='none'; _cpSchedRow=null; _cpSchedBtn=null; }
+function cpSchedApply(clear){
+  if(!_cpSchedRow){ cpSchedClose(); return; }
+  const p=_cpSchedPop; let sch=null;
+  if(!clear){
+    const days=[]; p.querySelectorAll('.cp-sd-cb').forEach(cb=>{ if(cb.checked) days.push(parseInt(cb.value,10)); });
+    const start=p.querySelector('.cp-sd-start').value||''; const end=p.querySelector('.cp-sd-end').value||'';
+    const everyDay=(days.length===0||days.length===7);
+    if(!(everyDay && !start && !end)){ sch={}; if(!everyDay) sch.days=days.sort((a,b)=>a-b); if(start) sch.start=start; if(end) sch.end=end; }
+  }
+  _cpSchedRow.querySelector('.f-sched').value=sch?JSON.stringify(sch):'';
+  cpSchedRender(_cpSchedRow); cpSchedClose();
+}
+
 function cpCollect(){
   const rows=[];
   document.querySelectorAll('#cpCmdBody tr').forEach(tr=>{
@@ -477,6 +585,8 @@ function cpCollect(){
       mode:v('.f-mode').value, lane:v('.f-lane').value.trim()||'default',
       cooldownSec:parseInt(v('.f-cool').value||'0',10), durationSec:parseInt(v('.f-dur').value||'0',10),
       publicSafe:v('.f-pub').checked, image:v('.f-img').value.trim() };
+    const schRaw=v('.f-sched').value.trim();
+    if(schRaw){ try{ const s=JSON.parse(schRaw); if(s&&typeof s==='object') row.schedule=s; }catch(e){} }
     if(type==='preset'){ row.preset=name; row.fppCommand=''; row.args=''; }
     else { row.preset=''; row.fppCommand=name; row.args=v('.f-args').value.trim(); }
     rows.push(row);
@@ -677,6 +787,19 @@ async function cpLoadStats(){
 }
 
 (EXISTING.length ? EXISTING : [{}]).forEach(cpAddRow);
+// Default the Show time zone to the operator's own zone when none is saved yet
+// (they're almost always configuring from near the show). Add it to the list if
+// the browser reports one we don't already offer.
+<?php if ($showTz === ''): ?>
+try{
+  const tzSel=document.getElementById('showTz');
+  const tz=(Intl.DateTimeFormat().resolvedOptions().timeZone)||'';
+  if(tzSel && tz){
+    if(![].some.call(tzSel.options, o=>o.value===tz)){ const o=document.createElement('option'); o.value=tz; o.textContent=tz; tzSel.insertBefore(o, tzSel.firstChild); }
+    tzSel.value=tz;
+  }
+}catch(e){}
+<?php endif; ?>
 cpLoadFppCommands();
 cpLoadPresets();
 cpUpdateEmbed();

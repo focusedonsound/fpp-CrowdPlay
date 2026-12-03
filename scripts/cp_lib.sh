@@ -86,6 +86,7 @@ cp_relay_register() {
           location: (.location // null),
           turnstileRequired: (.turnstileRequired // false),
           style: (.widget // null),
+          tz: (.showTz // null),
           commands: [ .commands[]? | {
               id: .id,
               label: .label,
@@ -93,7 +94,8 @@ cp_relay_register() {
               cooldownSec: .cooldownSec,
               durationSec: .durationSec,
               publicSafe: .publicSafe,
-              image: .image
+              image: .image,
+              schedule: (.schedule // null)
           } ]}' \
         "$CP_CFG_FILE" 2>"${jqerr:-/dev/null}")"
     if [[ -z "$payload" ]]; then
