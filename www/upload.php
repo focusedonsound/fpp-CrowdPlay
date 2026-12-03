@@ -37,7 +37,7 @@ if ($license === '') {
 }
 
 $ct = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0]));
-$allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+$allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'];
 if (!in_array($ct, $allowed, true)) {
     http_response_code(415);
     echo json_encode(['ok' => false, 'message' => 'Use a PNG, JPG, WEBP or GIF image.']);

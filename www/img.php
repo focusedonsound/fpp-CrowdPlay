@@ -53,7 +53,7 @@ if (function_exists('curl_init')) {
 
 // Only pass through real image types; never echo an unexpected upstream body
 // (e.g. a JSON error) as if it were an image.
-$allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+$allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml'];
 if ($body === false || $body === null || $body === '' || $code >= 400 || !in_array($ct, $allowed, true)) {
   http_response_code(404);
   header('Content-Type: text/plain; charset=utf-8');
@@ -63,4 +63,8 @@ if ($body === false || $body === null || $body === '' || $code >= 400 || !in_arr
 
 header('Content-Type: ' . $ct);
 header('Cache-Control: public, max-age=86400');
+// SVGs can carry scripts; block execution and MIME sniffing (defence in depth,
+// on top of FPP's own CSP on the settings page).
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox");
+header('X-Content-Type-Options: nosniff');
 echo $body;

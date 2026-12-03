@@ -279,7 +279,7 @@ if ($cpVersion === '') {
             <th><span class="cp-help" title="Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.">Cooldown&nbsp;(s)</span></th>
             <th><span class="cp-help" title="How long the effect runs before its lane is free again. Used to pace the queue when a press has no natural end (e.g. a looping overlay). 0 = treat as instant.">Duration&nbsp;(s)</span></th>
             <th><span class="cp-help" title="If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.">Public</span></th>
-            <th><span class="cp-help" title="Optional button background image (premium). PNG, JPG, WEBP or GIF, up to 512 KB.">Image</span></th>
+            <th><span class="cp-help" title="Optional button background image (premium). PNG, JPG, WEBP, GIF or SVG, up to 512 KB. SVG scales crispest.">Image</span></th>
             <th></th>
           </tr></thead>
           <tbody id="cpCmdBody"></tbody>
@@ -407,7 +407,7 @@ function cpRow(c = {}) {
     '<div class="cp-imgwrap">'
     + '<img class="f-imgprev" alt="" style="display:none;width:34px;height:34px;object-fit:cover;border-radius:6px;vertical-align:middle">'
     + '<input type="hidden" class="f-img">'
-    + '<input type="file" class="f-imgfile" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none">'
+    + '<input type="file" class="f-imgfile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" style="display:none">'
     + '<button type="button" class="cp-btn ghost f-imgbtn" style="padding:4px 8px;font-size:12px">Add</button>'
     + '<button type="button" class="cp-btn ghost f-imgclr" title="Remove image" style="display:none;padding:4px 8px;font-size:12px">&times;</button>'
     + '</div>');
