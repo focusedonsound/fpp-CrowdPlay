@@ -40,6 +40,8 @@
 - [Embedding the Button](#-embedding-the-button-anywhere)
 - [Location Gate (Be-Near-the-Show)](#-location-gate-be-near-the-show)
 - [Bot Protection](#-bot-protection)
+- [Custom Button Images](#-custom-button-images)
+- [Per-Control Scheduling](#-per-control-scheduling)
 - [Free vs. Licensed](#-free-vs-licensed)
 - [Config Reference](#-config-reference)
 - [Credits](#-credits)
@@ -74,6 +76,8 @@ It's built by a Christmas lighting enthusiast, for Christmas lighting enthusiast
 | 📍 Location Gate | Optional — require visitors to be physically near the show (GPS + geofence) |
 | 🛡️ Bot Protection | Optional per-show Cloudflare Turnstile check |
 | 🎨 Themed Widget | Custom button colors, headline, and badge removal (licensed) |
+| 🖼️ Custom Button Images | Upload a PNG / JPG / WEBP / GIF / **SVG** per control (licensed) |
+| 🗓️ Per-Control Scheduling | Limit a control to specific days & hours in your show's time zone (licensed) |
 | 📊 Per-Show Analytics | See which controls get pressed, and how often |
 | 🚀 Zero-Setup Hosting | Auto-generated Show ID + private key — a fresh install just works |
 | 🧭 Guided Onboarding | Built-in walkthrough tour right on the settings page |
@@ -190,11 +194,13 @@ Then restart FPPD (or reboot) so the **CrowdPlay – Start / Stop** commands reg
 Everything lives on the plugin's settings page:
 
 - **Your show** — show name, optional license key (hosted relay is pre-filled for you).
-- **Commands** — the allowlist editor. For each control you expose, set:
+- **Commands** — the allowlist editor. Each control is its own **card** (hover any field label for inline help). For each control you expose, set:
   - a **label** (what the visitor sees),
   - a **Command Preset** *or* an FPP **Command** + args,
   - an **execution mode** (overlay / interrupt),
-  - a **group/lane**, **cooldown**, **duration**, and whether it's **public-safe** (shown to visitors).
+  - a **group/lane**, **cooldown**, **duration**, and whether it's **public-safe** (shown to visitors),
+  - *(licensed)* an optional **button image** and a **⏰ schedule** (days/hours).
+- **Show time zone** — used for the per-control schedule windows (defaults to your detected zone).
 - **Location gate**, **Bot protection**, **Widget appearance**, and **Analytics** — see below.
 
 Hit **Save** and your settings apply to the relay instantly — no Stop/Start needed.
@@ -237,6 +243,30 @@ CrowdPlay ships with an **optional per-show Cloudflare Turnstile** check (off by
 
 ---
 
+## 🖼️ Custom Button Images
+
+*(Licensed)* Give any control its own artwork instead of a plain text button. Click **Add** on a command, pick an image, and it uploads straight to the relay and shows as the button background in the widget.
+
+- **Formats:** PNG, JPG, WEBP, GIF, and **SVG** (SVG scales crispest at any button size). **Max 512 KB.**
+- Images are **content-addressed** and served from the relay's own origin — the widget never loads an off-origin resource.
+- The whole image is shown (never cropped), on a **transparent** button so your host page's background shows through. The text label is hidden on image buttons (still read aloud to screen readers), and status like a cooldown countdown appears as a small caption *below* the artwork.
+- **Security:** every image is served with a strict `Content-Security-Policy` and `X-Content-Type-Options: nosniff`, so even a scripted SVG opened directly can't execute.
+
+---
+
+## 🗓️ Per-Control Scheduling
+
+*(Licensed)* Limit a control to **specific days and/or hours** — e.g. *"the Snow Machine only runs Fri–Sun, 6–9 pm."* Click the **⏰ Schedule** button on a command and pick the days plus a start/end time.
+
+- Set a **Show time zone** once (it defaults to your detected zone); all windows are evaluated there and are **DST-correct**.
+- **Overnight windows** (e.g. 10 pm–2 am) are supported.
+- Outside its window, visitors see the button **disabled with a "Back &lt;when&gt;" note** (e.g. *"Back Fri 5:00 pm"*) rather than it vanishing — and the relay **refuses the press server-side**, so the schedule can't be bypassed.
+- Leave a control on **"Always"** for no restriction.
+
+> 💡 **Free-tier tip:** per-control scheduling is licensed, but you can still schedule the *whole* widget on/off for free using FPP's own scheduler — add the **CrowdPlay – Start / Stop** commands to your FPP schedule.
+
+---
+
 ## 🎟️ Free vs. Licensed
 
 CrowdPlay is **fully usable for free.** Without a license key a show can expose up to **3 controls** and take **30 presses/hour** (shared across all controls) — enough to light up a yard and delight a crowd.
@@ -245,9 +275,11 @@ An **optional** license key, validated at the relay, raises those limits and unl
 
 | | Free | Licensed |
 |---|---|---|
-| Exposed controls | up to 3 | more |
-| Presses per hour | 30 | raised |
+| Exposed controls | up to 3 | unlimited |
+| Presses per hour | 30 | raised (300 Personal · uncapped Commercial) |
 | Themed widget (colors, headline) | — | ✅ |
+| Custom button images (PNG/JPG/WEBP/GIF/SVG) | — | ✅ |
+| Per-control scheduling (days/hours) | — | ✅ |
 | "Powered by CrowdPlay" badge | shown | removable |
 | Per-show analytics | — | ✅ |
 
@@ -268,6 +300,7 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
   "upgradeUrl": "",                               // optional "Details" link shown next to the license field
   "fppApi": "http://127.0.0.1/api/command",
   "poll": { "mode": "longpoll", "holdSec": 25 },
+  "showTz": "America/New_York",                    // time zone for per-control schedules
   "commands": [
     {
       "id": "wave",
@@ -278,7 +311,13 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
       "lane": "prop-tree",
       "cooldownSec": 10,
       "durationSec": 0,                            // 0 = read FSEQ length; >0 = fixed hold then Stop
-      "publicSafe": true
+      "publicSafe": true,
+      "image": "/img/My%20Show/<hash>.svg",        // licensed: relay-hosted button image (optional)
+      "schedule": {                                // licensed: day/hour window (optional; omit = always)
+        "days": [5, 6, 0],                         //   0=Sun..6=Sat; omit/empty = any day
+        "start": "18:00",                          //   "HH:MM" local to showTz; start>end = overnight
+        "end": "21:00"
+      }
     }
   ],
   "location": {
