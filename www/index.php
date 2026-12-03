@@ -443,7 +443,7 @@ function cpRow(c = {}) {
   tSched.className = 'cp-schedcell'; tr.appendChild(tSched);
   const t10 = cell(
     '<div class="cp-imgwrap">'
-    + '<img class="f-imgprev" alt="" style="display:none;width:34px;height:34px;object-fit:cover;border-radius:6px;vertical-align:middle">'
+    + '<img class="f-imgprev" alt="" style="display:none;width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle">'
     + '<input type="hidden" class="f-img">'
     + '<input type="file" class="f-imgfile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" style="display:none">'
     + '<button type="button" class="cp-btn ghost f-imgbtn" style="padding:4px 8px;font-size:12px">Add</button>'
@@ -541,7 +541,11 @@ function cpSchedPopEl(){
     +'<div class="cp-schedhint">Both times blank = all day</div>'
     +'<div class="cp-sdbtns"><button type="button" class="cp-btn ghost cp-sd-clear" style="padding:5px 10px;font-size:12px">Clear</button>'
     +'<button type="button" class="cp-btn cp-sd-done" style="padding:5px 12px;font-size:12px">Done</button></div>';
-  document.body.appendChild(p);
+  // Append inside #cpWrap (not <body>) so the popover inherits the plugin's CSS
+  // variables (--cp-card background, --cp-ink text, dark-mode overrides). On
+  // <body> those vars are undefined and the box renders transparent. #cpWrap is
+  // position:static, so our document-relative top/left still place it correctly.
+  (document.getElementById('cpWrap') || document.body).appendChild(p);
   p.querySelector('.cp-sd-clear').onclick=()=>cpSchedApply(true);
   p.querySelector('.cp-sd-done').onclick=()=>cpSchedApply(false);
   document.addEventListener('mousedown', (e)=>{ if(_cpSchedPop && _cpSchedPop.style.display!=='none' && !_cpSchedPop.contains(e.target) && e.target!==_cpSchedBtn) cpSchedClose(); });
