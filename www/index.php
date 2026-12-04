@@ -713,19 +713,10 @@ function cpUseFppLocation(){
     msg('Filled from FPP Settings → Localization ✓');
   });
 }
-// On load, if the show has no coordinates yet, seed them from FPP's Localization
-// so the gate is centered correctly without the owner hunting for lat/lon. Only
-// fills empty fields - never overwrites coordinates the owner already entered.
-(function(){
-  var la=document.getElementById('locLat'), lo=document.getElementById('locLon');
-  if(la&&lo&&!la.value.trim()&&!lo.value.trim()){
-    cpFetchFppLatLon().then(function(c){
-      if(c&&!la.value.trim()&&!lo.value.trim()){
-        la.value=c.lat.toFixed(6); lo.value=c.lon.toFixed(6);
-      }
-    });
-  }
-})();
+// The page never fills in the operator's coordinates on its own - they are a
+// potential home address and must not be sent to the relay unless the owner
+// turns the location gate on and explicitly populates them with the "Use FPP's
+// location" / "Use my location" buttons above (privacy guideline §14.2/§14.3).
 
 function cpEmbedBase(){ return document.getElementById('relayUrl').value.trim().replace(/\/+$/,''); }
 // Mirror save.php's id derivation so the embed's cmd id matches what the relay

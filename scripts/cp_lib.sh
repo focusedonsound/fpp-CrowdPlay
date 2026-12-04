@@ -17,6 +17,15 @@ CP_LOG_FILE="${CP_MEDIA_DIR}/logs/plugin-fpp-CrowdPlay.log"
 # tree) and is removed at Stop (cp_cmd_stop.sh) and uninstall (fpp_uninstall.sh).
 CP_KEY_HDR="${CP_STATE_DIR}/showkey.hdr"
 
+# Directory this library lives in (= the plugin's scripts/ dir).
+CP_SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Poll-daemon lifecycle state.
+CP_PID_FILE="${CP_STATE_DIR}/poll.pid"
+CP_LOCK_FILE="${CP_STATE_DIR}/poll.lock"
+CP_ENABLED_FILE="${CP_STATE_DIR}/enabled"   # present = operator wants polling on
+CP_RESP_TMP="${CP_STATE_DIR}/poll.resp"
+
 # Write/refresh the key header file and print its path. Idempotent: callers can
 # reuse the returned path for the life of the process without re-creating it.
 cp_keyfile() {
@@ -43,6 +52,67 @@ cp_log() { echo "[$(cp_ts)] [fpp-CrowdPlay] $*" >> "$CP_LOG_FILE"; }
 
 cp_ensure_dirs() {
     mkdir -p "$CP_CFG_DIR" "$CP_STATE_DIR" "${CP_MEDIA_DIR}/logs" 2>/dev/null || true
+}
+
+# --- Poll-daemon lifecycle --------------------------------------------------
+# The poll loop ALWAYS runs as the fpp user, even when Start is invoked by fppd
+# (root) through an FPP Command or the postStart hook, so the web UI (also fpp)
+# can always stop it. setsid gives the daemon its own process group, so Stop can
+# signal the daemon together with any in-flight cp_exec workers.
+
+# cp_daemon_running -> 0 if the poll daemon is alive
+cp_daemon_running() {
+    local pid
+    [[ -f "$CP_PID_FILE" ]] || return 1
+    pid="$(cat "$CP_PID_FILE" 2>/dev/null)"
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+# cp_start_daemon -> launch the poll loop as fpp (idempotent)
+cp_start_daemon() {
+    cp_ensure_dirs
+    if cp_daemon_running; then
+        cp_log "start: poll daemon already running pid=$(cat "$CP_PID_FILE" 2>/dev/null)"
+        return 0
+    fi
+    [[ -f "$CP_CFG_FILE" ]] || { cp_log "start: config not found ($CP_CFG_FILE) - configure CrowdPlay first"; return 1; }
+    if [[ "$(id -u)" -eq 0 ]]; then
+        # Invoked as root (fppd / postStart). Hand the log + state to fpp so the
+        # fpp-run daemon can write them, then launch the loop as fpp.
+        chown -f fpp:fpp "$CP_LOG_FILE" 2>/dev/null || true
+        chown -fR fpp:fpp "$CP_STATE_DIR" 2>/dev/null || true
+        runuser -u fpp -- setsid bash "${CP_SCRIPTS_DIR}/cp_poll.sh" </dev/null >/dev/null 2>&1 &
+    else
+        setsid bash "${CP_SCRIPTS_DIR}/cp_poll.sh" </dev/null >/dev/null 2>&1 &
+    fi
+    cp_log "start: poll daemon launch requested (runs as fpp)"
+    return 0
+}
+
+# cp_stop_daemon -> stop the poll loop and its workers at once
+cp_stop_daemon() {
+    local pid i
+    if [[ -f "$CP_PID_FILE" ]]; then
+        pid="$(cat "$CP_PID_FILE" 2>/dev/null)"
+        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+            # Negative pid signals the daemon's whole process group (daemon + workers).
+            kill -TERM "-${pid}" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+            for i in 1 2 3 4 5 6; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+            if kill -0 "$pid" 2>/dev/null; then
+                kill -KILL "-${pid}" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+            fi
+            cp_log "stop: signalled poll daemon group pid=$pid"
+        fi
+        rm -f "$CP_PID_FILE"
+    else
+        cp_log "stop: no poll daemon running"
+    fi
+    cp_keyfile_cleanup
+}
+
+# cp_cmd_cooldown <id> -> that command's cooldownSec from the local allowlist (0 if unset)
+cp_cmd_cooldown() {
+    jq -r --arg id "$1" 'first(.commands[]? | select(.id==$id) | .cooldownSec) // 0' "$CP_CFG_FILE" 2>/dev/null
 }
 
 # cp_cfg <jq-filter> [default] -> value from crowdplay.json
@@ -83,7 +153,12 @@ cp_relay_register() {
     payload="$(jq -c --arg show "$show" --arg lic "$lic" \
         '{show: $show,
           licenseKey: $lic,
-          location: (.location // null),
+          location: ( (.location // {}) as $loc
+                      | if $loc.enabled then
+                          { enabled: true, lat: $loc.lat, lon: $loc.lon,
+                            radiusM: $loc.radiusM, toleranceM: $loc.toleranceM,
+                            onDenied: $loc.onDenied }
+                        else { enabled: false } end ),
           turnstileRequired: (.turnstileRequired // false),
           style: (.widget // null),
           tz: (.showTz // null),

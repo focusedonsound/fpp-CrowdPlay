@@ -58,7 +58,14 @@ if (file_exists($configFile)) {
 }
 
 // ---- Relay credentials ----
-if (isset($_POST['relayUrl']))   $cfg['relayUrl']   = cpClean(trim($_POST['relayUrl']));
+// relayUrl is deliberately NOT accepted from the page. FPP has no login by
+// default, so honoring a POSTed relayUrl would let any request the operator's
+// browser can be made to send (a forged form/image on another page) silently
+// repoint the player at a rogue relay - which would then receive the show key
+// and license key and could trigger the allowlisted commands from anywhere.
+// The effective relay defaults to the hosted CrowdPlay relay; a self-hoster
+// sets relayUrl by editing crowdplay.json directly. Any existing stored value
+// is preserved by the config load above.
 if (isset($_POST['showId']))     $cfg['showId']     = cpClean(trim($_POST['showId']));
 if (isset($_POST['licenseKey'])) $cfg['licenseKey'] = cpClean(trim($_POST['licenseKey']));
 if (isset($_POST['fppApi']) && trim($_POST['fppApi']) !== '')

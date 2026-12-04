@@ -7,14 +7,22 @@ STATE_DIR="${MEDIA_DIR}/plugins/fpp-CrowdPlay/state"
 
 log() { echo "[$PLUGIN_ID] $*"; }
 
-# Stop the poll daemon if running.
-PID_FILE="${STATE_DIR}/poll.pid"
-if [[ -f "$PID_FILE" ]]; then
-  PID="$(cat "$PID_FILE" 2>/dev/null)"
-  [[ -n "$PID" ]] && kill "$PID" 2>/dev/null || true
-  rm -f "$PID_FILE"
-  log "Stopped poll daemon."
+# Disable (so nothing resumes it) and stop the poll daemon + its workers. Use the
+# shared helper when the library is still present so the whole process group is
+# signalled; fall back to a direct kill if it isn't.
+rm -f "${STATE_DIR}/enabled"
+if [[ -f "${PLUGIN_DIR:-${MEDIA_DIR}/plugins/fpp-CrowdPlay}/scripts/cp_lib.sh" ]]; then
+  # shellcheck source=/dev/null
+  source "${MEDIA_DIR}/plugins/fpp-CrowdPlay/scripts/cp_lib.sh" 2>/dev/null && cp_stop_daemon || true
+else
+  PID_FILE="${STATE_DIR}/poll.pid"
+  if [[ -f "$PID_FILE" ]]; then
+    PID="$(cat "$PID_FILE" 2>/dev/null)"
+    [[ -n "$PID" ]] && { kill -TERM "-${PID}" 2>/dev/null || kill "$PID" 2>/dev/null; } || true
+    rm -f "$PID_FILE"
+  fi
 fi
+log "Stopped poll daemon."
 
 # Remove the persistent key-header file so the show key isn't left on disk
 # outside plugindata (which we intentionally keep).
