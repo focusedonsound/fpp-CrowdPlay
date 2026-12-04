@@ -42,18 +42,20 @@ if ($cpVersion === '') {
 ?>
 <style>
   #cpWrap{
-    --cp-ink:#1f2430; --cp-muted:#6b7280; --cp-line:#e6e6ef; --cp-card:#ffffff;
-    --cp-bg:#f6f6fb; --cp-brand:#6d5bff; --cp-brand2:#9b4dff; --cp-accent:#ff9f1c;
-    --cp-good:#1e9e63; --cp-bad:#d6455b; --cp-field:#ffffff; --cp-radius:14px;
+    /* Chrome colors follow FPP's own theme (Bootstrap 5.3 + fpp-system-design
+       tokens) so the page matches FPP in BOTH light and dark - driven by FPP's
+       data-bs-theme, never the OS. Only the CrowdPlay accent is a fixed brand
+       color (chosen to read on either theme). */
+    --cp-ink:var(--bs-body-color,#1f2430);
+    --cp-muted:var(--bs-secondary-color,#6b7280);
+    --cp-line:var(--fpp-border,var(--bs-border-color,#e6e6ef));
+    --cp-card:var(--fpp-bg-card,var(--bs-body-bg,#ffffff));
+    --cp-bg:var(--fpp-bg-page,var(--bs-tertiary-bg,#f6f6fb));
+    --cp-field:var(--bs-body-bg,#ffffff);
+    --cp-brand:#6d5bff; --cp-brand2:#9b4dff; --cp-accent:#ff9f1c;
+    --cp-good:#1e9e63; --cp-bad:#d6455b; --cp-radius:14px;
     max-width:960px; margin:0 auto; padding:4px 2px 40px;
     color:var(--cp-ink);
-    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  }
-  @media (prefers-color-scheme:dark){
-    #cpWrap{
-      --cp-ink:#e8e9f2; --cp-muted:#9aa0b0; --cp-line:#2c2f3e; --cp-card:#1b1d27;
-      --cp-bg:#141520; --cp-field:#20232f;
-    }
   }
   #cpWrap *{box-sizing:border-box}
 
