@@ -39,7 +39,7 @@ function cpDefaultConfig() {
                    "radiusM" => 300, "toleranceM" => 50, "onDenied" => "strict"],
     "turnstileRequired" => false,
     "showTz" => "",
-    "widget" => ["buttonColor" => "", "textColor" => "", "headline" => ""],
+    "widget" => ["buttonColor" => "", "textColor" => "", "headline" => "", "hideBadge" => false],
     "ui" => ["onboardingSeen" => false, "onboardingTourEnabled" => true],
   ];
 }
@@ -136,6 +136,9 @@ if (isset($_POST['wgButtonColor'])) $cfg['widget']['buttonColor'] = $hexColor($_
 if (isset($_POST['wgTextColor']))   $cfg['widget']['textColor']   = $hexColor($_POST['wgTextColor']);
 if (isset($_POST['wgHeadline']))
   $cfg['widget']['headline'] = substr(cpClean(trim(str_replace(['<', '>'], '', $_POST['wgHeadline']))), 0, 60);
+// Hide the "Powered by CrowdPlay" badge (premium). Stored unconditionally; the
+// relay keeps the badge on free shows, so this only takes effect with a license.
+$cfg['widget']['hideBadge'] = !empty($_POST['wgHideBadge']);
 
 // ---- Command allowlist ----
 // The UI serializes the editor rows into a single JSON field.

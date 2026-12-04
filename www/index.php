@@ -14,13 +14,11 @@ $fppApi     = $cfg['fppApi']     ?? 'http://127.0.0.1/api/command';
 $holdSec    = $cfg['poll']['holdSec'] ?? 25;
 $loc        = $cfg['location'] ?? [];
 $widget     = $cfg['widget']   ?? [];
+$hideBadge  = !empty($widget['hideBadge']);
 $commands   = $cfg['commands']  ?? [];
 $showTz     = $cfg['showTz']    ?? '';
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
 $configured = ($relayUrl !== '' && $showId !== '');
-$ui = $cfg['ui'] ?? [];
-$onboardingSeen = !empty($ui['onboardingSeen']);
-$tourEnabled = ($ui['onboardingTourEnabled'] ?? true);
 // Optional, operator-set link to off-plugin license-key info. Blank by default:
 // FPP's plugin guidelines forbid pricing/promotion or payment links in a plugin,
 // so nothing ships pointing at a purchase page. Set it in config if you want a link.
@@ -40,98 +38,63 @@ if ($cpVersion === '') {
     if ($g !== '') $cpVersion = $g;
 }
 ?>
+
 <style>
+  /* CrowdPlay settings page. The page is served inside FPP's chrome (wrap=1), so
+     interactive controls use FPP's own Bootstrap 5.3 components (.form-control,
+     .form-select, .form-switch, .btn, .card, .badge) and inherit FPP's theme.
+     Only a handful of layout helpers, the command-card grid and the small
+     schedule popover are scoped here; their colors come from FPP/Bootstrap
+     tokens so the page matches FPP in both light and dark. */
   #cpWrap{
-    /* Chrome colors follow FPP's own theme (Bootstrap 5.3 + fpp-system-design
-       tokens) so the page matches FPP in BOTH light and dark - driven by FPP's
-       data-bs-theme, never the OS. Only the CrowdPlay accent is a fixed brand
-       color (chosen to read on either theme). */
     --cp-ink:var(--bs-body-color,#1f2430);
     --cp-muted:var(--bs-secondary-color,#6b7280);
-    --cp-line:var(--fpp-border,var(--bs-border-color,#e6e6ef));
-    --cp-card:var(--fpp-bg-card,var(--bs-body-bg,#ffffff));
-    --cp-bg:var(--fpp-bg-page,var(--bs-tertiary-bg,#f6f6fb));
-    --cp-field:var(--bs-body-bg,#ffffff);
-    --cp-brand:#6d5bff; --cp-brand2:#9b4dff; --cp-accent:#ff9f1c;
-    --cp-good:#1e9e63; --cp-bad:#d6455b; --cp-radius:14px;
-    max-width:960px; margin:0 auto; padding:4px 2px 40px;
-    color:var(--cp-ink);
+    --cp-line:var(--fpp-border,var(--bs-border-color,#dee2e6));
+    --cp-card:var(--fpp-bg-card,var(--bs-body-bg,#fff));
+    --cp-bg:var(--fpp-bg-page,var(--bs-tertiary-bg,#f8f9fa));
+    --cp-brand:var(--bs-primary,#6d5bff);
+    --cp-good:var(--bs-success,#1e9e63);
+    --cp-bad:var(--bs-danger,#d6455b);
+    max-width:960px; margin:0 auto; padding:4px 2px 48px; color:var(--cp-ink);
   }
-  #cpWrap *{box-sizing:border-box}
+  #cpWrap .cp-mark{flex:0 0 auto}
+  #cpWrap .cp-sub{color:var(--cp-muted); font-size:.8125rem; line-height:1.45; margin:.25rem 0 .75rem}
+  #cpWrap .cp-ci{width:20px;height:20px;flex:0 0 auto;color:var(--cp-brand)}
+  #cpWrap .cp-grid2{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+  #cpWrap .cp-inline{display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap}
+  @media (max-width:560px){ #cpWrap .cp-grid2{grid-template-columns:1fr} }
 
-  /* hero */
-  #cpWrap .cp-hero{
-    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
-    background:linear-gradient(120deg,var(--cp-brand),var(--cp-brand2));
-    color:#fff; border-radius:18px; padding:18px 22px; margin:6px 0 20px;
-    box-shadow:0 10px 30px -12px rgba(109,91,255,.6);
-  }
-  #cpWrap .cp-mark{flex:0 0 auto; filter:drop-shadow(0 4px 10px rgba(0,0,0,.25))}
-  #cpWrap .cp-hero h1{margin:0; font-size:26px; letter-spacing:-.02em; line-height:1.1}
-  #cpWrap .cp-tag{margin:3px 0 0; opacity:.9; font-size:14px}
-  #cpWrap .cp-status{margin-left:auto; display:flex; align-items:center; gap:8px;
-    background:rgba(255,255,255,.15); padding:7px 12px; border-radius:999px; font-size:13px; font-weight:600}
-  /* RAG status dot: green = ready (relay configured), red = not configured. */
-  #cpWrap .cp-dot{width:9px; height:9px; border-radius:50%; background:#3ad07a; box-shadow:0 0 0 4px rgba(58,208,122,.28)}
-  #cpWrap .cp-dot.off{background:#ff8f9c; box-shadow:0 0 0 4px rgba(255,143,156,.2)}
+  /* Command editor: one card per command. */
+  #cpWrap .cp-cmds{display:flex; flex-direction:column; gap:12px}
+  #cpWrap .cp-cmd{border:1px solid var(--cp-line); border-radius:var(--bs-border-radius,.5rem); padding:14px 15px; background:var(--cp-bg)}
+  #cpWrap .cp-cmd-head{display:flex; align-items:center; gap:10px; margin-bottom:13px}
+  #cpWrap .cp-cmd-head .f-label{flex:1}
+  #cpWrap .cp-cmd-body{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px 14px; align-items:end}
+  #cpWrap .cp-fld{display:flex; flex-direction:column; gap:4px; min-width:0}
+  #cpWrap .cp-fld-wide{grid-column:1 / -1}
+  #cpWrap .cp-flab{font-size:.68rem; letter-spacing:.04em; text-transform:uppercase; color:var(--cp-muted); font-weight:700; cursor:help}
+  #cpWrap .cp-imgwrap{display:flex; align-items:center; gap:7px; flex-wrap:wrap}
+  #cpWrap .f-imgprev{width:34px;height:34px;object-fit:contain;border-radius:6px}
+  #cpWrap .f-schedbtn.on{border-color:var(--cp-brand); color:var(--cp-brand)}
 
-  /* cards */
-  #cpWrap .cp-card{
-    background:var(--cp-card); border:1px solid var(--cp-line); border-radius:var(--cp-radius);
-    padding:18px 20px; margin:0 0 16px; box-shadow:0 1px 2px rgba(16,24,40,.04);
-  }
-  #cpWrap .cp-card > h2{
-    margin:0 0 4px; font-size:15px; font-weight:700; letter-spacing:.01em;
-    display:flex; align-items:center; gap:9px;
-  }
-  #cpWrap .cp-card > h2 .ci{width:22px;height:22px;flex:0 0 auto;color:var(--cp-brand)}
-  #cpWrap .cp-sub{margin:0 0 14px; color:var(--cp-muted); font-size:13px; line-height:1.45}
-
-  /* fields */
-  #cpWrap label.cp-lab{display:block; margin:12px 0 5px; font-size:12.5px; font-weight:600; color:var(--cp-muted)}
-  #cpWrap input[type=text],#cpWrap input[type=number],#cpWrap input[type=password],#cpWrap select{
-    width:100%; padding:9px 11px; font-size:14px; color:var(--cp-ink);
-    background:var(--cp-field); border:1px solid var(--cp-line); border-radius:10px; outline:none;
-  }
-  #cpWrap input:focus,#cpWrap select:focus{border-color:var(--cp-brand); box-shadow:0 0 0 3px rgba(109,91,255,.18)}
-  #cpWrap input[type=color]{width:100%; height:42px; padding:4px; cursor:pointer}
-  /* Make every dropdown clearly a dropdown: force a visible caret even when a
-     parent theme strips the native one. */
-  #cpWrap select{
-    -webkit-appearance:none; -moz-appearance:none; appearance:none;
-    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%238a90a0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.75 6 6.5 11 1.75'/%3E%3C/svg%3E");
-    background-repeat:no-repeat; background-position:right 11px center; background-size:12px 8px;
-    padding-right:30px; cursor:pointer;
-  }
-  #cpWrap .cp-badge{display:inline-block; font-weight:700; font-size:10.5px; letter-spacing:.04em; text-transform:uppercase; color:#fff; background:linear-gradient(120deg,var(--cp-brand),var(--cp-brand2)); padding:2px 8px; border-radius:999px; vertical-align:middle; margin-left:6px}
-  #cpWrap .cp-ver{display:inline-block; font-size:11.5px; font-weight:700; color:#fff; background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.28); padding:1px 8px; border-radius:999px; vertical-align:middle; margin-left:8px; letter-spacing:.02em}
+  /* Embed snippets + analytics table. */
+  #cpWrap .cp-embed{font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px}
   #cpWrap table.cp-stats{width:100%; border-collapse:collapse; font-size:13px}
   #cpWrap table.cp-stats th{text-align:left; color:var(--cp-muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; padding:6px 8px; border-bottom:1px solid var(--cp-line)}
   #cpWrap table.cp-stats td{padding:7px 8px; border-bottom:1px solid var(--cp-line)}
   #cpWrap table.cp-stats td.n{text-align:right; font-variant-numeric:tabular-nums; font-weight:600}
-  #cpWrap .cp-grid2{display:grid; grid-template-columns:1fr 1fr; gap:12px}
-  #cpWrap .cp-inline{display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap}
-  #cpWrap details.cp-adv{margin-top:12px; border-top:1px dashed var(--cp-line); padding-top:10px}
-  #cpWrap details.cp-adv summary{cursor:pointer; color:var(--cp-muted); font-size:13px; font-weight:600}
 
-  /* toggle row */
-  #cpWrap .cp-switch{display:flex; align-items:center; gap:10px; font-weight:600; font-size:14px}
-  #cpWrap .cp-switch input{width:auto}
+  /* Sticky action bar. */
+  #cpWrap .cp-actions{position:sticky; bottom:0; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    background:var(--cp-card); border:1px solid var(--cp-line); border-radius:var(--bs-border-radius,.5rem);
+    padding:12px 16px; box-shadow:0 -6px 20px -14px rgba(0,0,0,.3); margin-top:4px}
+  #cpWrap #cpMsg{margin-left:auto; font-weight:600; font-size:.85rem; min-height:1.2em}
+  @media (max-width:560px){ #cpWrap #cpMsg{margin-left:0; width:100%} }
+  #cpWrap .cp-muted{color:var(--cp-muted)}
 
-  /* command table */
-  #cpWrap .cp-tablewrap{overflow-x:auto; border:1px solid var(--cp-line); border-radius:12px}
-  #cpWrap table.cp-tbl{width:100%; border-collapse:collapse; font-size:13px; min-width:760px}
-  #cpWrap table.cp-tbl th{
-    text-align:left; font-size:11px; letter-spacing:.04em; text-transform:uppercase;
-    color:var(--cp-muted); font-weight:700; padding:10px 8px; background:var(--cp-bg); border-bottom:1px solid var(--cp-line); white-space:nowrap;
-  }
-  #cpWrap table.cp-tbl td{padding:7px 8px; border-bottom:1px solid var(--cp-line); vertical-align:middle}
-  /* Hover-help cue on column headers: dotted underline + help cursor. */
-  #cpWrap .cp-help{border-bottom:1px dotted currentColor; cursor:help}
-  /* Per-control schedule: summary button + floating editor popover. */
-  #cpWrap .f-schedbtn.on{border-color:var(--cp-brand); color:var(--cp-brand); font-weight:600}
+  /* Per-control schedule popover (small custom floating editor). */
   .cp-schedpop{position:absolute; z-index:1000; background:var(--cp-card); color:var(--cp-ink);
-    border:1px solid var(--cp-line); border-radius:12px; box-shadow:0 14px 34px -12px rgba(0,0,0,.45);
+    border:1px solid var(--cp-line); border-radius:var(--bs-border-radius,.5rem); box-shadow:0 14px 34px -12px rgba(0,0,0,.45);
     padding:13px; width:256px; font-size:13px}
   .cp-schedttl{font-weight:600; margin-bottom:7px}
   .cp-sddays{display:flex; gap:5px; flex-wrap:wrap}
@@ -141,81 +104,17 @@ if ($cpVersion === '') {
   .cp-schedhint{font-size:11px; color:var(--cp-muted); margin:6px 0 0}
   .cp-sdtimes{display:flex; gap:12px; margin-top:9px}
   .cp-sdtimes label{display:flex; flex-direction:column; font-size:11px; gap:3px; color:var(--cp-muted)}
-  .cp-sdtimes input{font-size:13px; padding:4px 6px; border:1px solid var(--cp-line); border-radius:7px;
-    background:var(--cp-field); color:var(--cp-ink)}
   .cp-sdbtns{display:flex; justify-content:space-between; margin-top:12px}
-  /* Command editor: one card per command (replaces the cramped wide table). */
-  #cpWrap .cp-cmds{display:flex; flex-direction:column; gap:12px}
-  #cpWrap .cp-cmd{border:1px solid var(--cp-line); border-radius:12px; padding:14px 15px; background:var(--cp-bg)}
-  #cpWrap .cp-cmd-head{display:flex; align-items:center; gap:10px; margin-bottom:13px}
-  #cpWrap .cp-cmd-head .f-label{flex:1; font-size:15px; font-weight:600}
-  #cpWrap .cp-cmd-head .cp-rm{flex:0 0 auto; font-size:20px; padding:6px 10px}
-  #cpWrap .cp-cmd-body{display:grid; grid-template-columns:repeat(auto-fit,minmax(148px,1fr)); gap:12px 14px; align-items:end}
-  #cpWrap .cp-fld{display:flex; flex-direction:column; gap:5px; min-width:0}
-  #cpWrap .cp-fld-wide{grid-column:1 / -1}
-  #cpWrap .cp-flab{font-size:11px; letter-spacing:.04em; text-transform:uppercase; color:var(--cp-muted); font-weight:700; cursor:help}
-  #cpWrap .cp-fld-pub{justify-content:flex-end}
-  #cpWrap .cp-switch2{display:inline-flex; align-items:center; gap:7px; font-size:13px; cursor:pointer; padding:7px 0}
-  #cpWrap .cp-switch2 input{width:auto; margin:0}
-  #cpWrap .cp-imgwrap{display:flex; align-items:center; gap:7px; flex-wrap:wrap}
-  #cpWrap table.cp-tbl tr:last-child td{border-bottom:0}
-  #cpWrap table.cp-tbl input[type=text],#cpWrap table.cp-tbl input[type=number],#cpWrap table.cp-tbl select{padding:6px 8px; border-radius:8px}
-  #cpWrap td.cp-num input{width:74px}
-  #cpWrap td.cp-chk{text-align:center}
-  #cpWrap .cp-rm{border:0; background:transparent; color:var(--cp-muted); cursor:pointer; font-size:17px; line-height:1; padding:4px 7px; border-radius:7px}
-  #cpWrap .cp-rm:hover{background:rgba(214,69,91,.12); color:var(--cp-bad)}
-  #cpWrap .cp-add{
-    margin-top:12px; border:1.5px dashed var(--cp-line); background:transparent; color:var(--cp-brand);
-    font-weight:600; font-size:13.5px; padding:10px 14px; border-radius:10px; cursor:pointer; width:100%;
-  }
-  #cpWrap .cp-add:hover{border-color:var(--cp-brand); background:rgba(109,91,255,.06)}
-
-  /* embed */
-  #cpWrap .cp-embed{width:100%; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px;
-    padding:11px 12px; border:1px solid var(--cp-line); border-radius:10px; background:var(--cp-field); color:var(--cp-ink); resize:vertical}
-  #cpWrap .cp-copy{margin-top:8px}
-
-  /* action bar */
-  #cpWrap .cp-actions{
-    position:sticky; bottom:0; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
-    background:var(--cp-card); border:1px solid var(--cp-line); border-radius:14px;
-    padding:12px 16px; box-shadow:0 -6px 20px -14px rgba(16,24,40,.3);
-  }
-  #cpWrap button.cp-btn{font-size:14px; font-weight:650; padding:10px 18px; border-radius:11px; cursor:pointer; border:1px solid transparent}
-  #cpWrap .cp-btn.primary{background:linear-gradient(120deg,var(--cp-brand),var(--cp-brand2)); color:#fff; box-shadow:0 8px 18px -8px rgba(109,91,255,.7)}
-  #cpWrap .cp-btn.primary:hover{filter:brightness(1.06)}
-  #cpWrap .cp-btn.ghost{background:var(--cp-field); border-color:var(--cp-line); color:var(--cp-ink)}
-  #cpWrap .cp-btn.ghost:hover{border-color:var(--cp-brand); color:var(--cp-brand)}
-  #cpWrap #cpMsg{margin-left:auto; font-weight:650; font-size:13.5px; min-height:1.2em}
-  #cpWrap .cp-muted{color:var(--cp-muted)}
-  #cpWrap a{color:var(--cp-brand)}
-  @media (max-width:560px){ #cpWrap .cp-grid2{grid-template-columns:1fr} #cpWrap #cpMsg{margin-left:0; width:100%} }
-
-  /* onboarding tour */
-  #cp-tour-highlight{position:fixed; z-index:10050; pointer-events:none; border:2.5px solid var(--cp-brand); border-radius:14px; box-shadow:0 0 0 4000px rgba(10,8,30,.55); transition:top .2s,left .2s,width .2s,height .2s}
-  #cp-tour-popup{position:fixed; z-index:10051; max-width:350px; width:calc(100% - 24px); background:var(--cp-card); color:var(--cp-ink); border:1px solid var(--cp-line); border-radius:14px; box-shadow:0 .7rem 1.6rem rgba(0,0,0,.45); padding:16px 18px; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-  #cp-tour-popup .t-of{font-size:11px; letter-spacing:.05em; text-transform:uppercase; color:var(--cp-brand); font-weight:700; margin-bottom:5px}
-  #cp-tour-popup .t-title{font-weight:750; font-size:16px; margin-bottom:6px; color:var(--cp-ink)}
-  #cp-tour-popup .t-text{font-size:13.5px; color:var(--cp-muted); line-height:1.5; margin-bottom:14px}
-  #cp-tour-popup .t-row{display:flex; gap:8px; align-items:center}
-  #cp-tour-popup .t-row .spacer{margin-left:auto}
-  #cp-tour-popup button{font-size:13px; font-weight:650; padding:8px 14px; border-radius:9px; cursor:pointer; border:1px solid var(--cp-line); background:var(--cp-field); color:var(--cp-ink)}
-  #cp-tour-popup button.t-next{background:linear-gradient(120deg,var(--cp-brand),var(--cp-brand2)); color:#fff; border-color:transparent}
-  #cp-tour-popup button.t-skip{border:0; background:transparent; color:var(--cp-muted); padding-left:0}
-  #cp-tour-popup button:disabled{opacity:.4; cursor:default}
-  #cp-tour-arrow{position:fixed; z-index:10051; width:0; height:0; border-left:9px solid transparent; border-right:9px solid transparent}
-  .cp-arrow-below{border-bottom:9px solid var(--cp-card)}
-  .cp-arrow-above{border-top:9px solid var(--cp-card)}
 </style>
 
 <div id="cpWrap">
-  <header class="cp-hero">
-    <svg class="cp-mark" width="52" height="52" viewBox="0 0 512 512" aria-hidden="true">
+  <header class="cp-hero d-flex align-items-center gap-3 flex-wrap mb-3">
+    <svg class="cp-mark" width="44" height="44" viewBox="0 0 512 512" aria-hidden="true">
       <defs>
         <linearGradient id="cpBtn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD66B"/><stop offset="1" stop-color="#FF9F1C"/></linearGradient>
         <radialGradient id="cpGlow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#FFD66B" stop-opacity="0.95"/><stop offset="1" stop-color="#FFD66B" stop-opacity="0"/></radialGradient>
       </defs>
-      <rect x="150" y="86" width="196" height="340" rx="34" fill="#ffffff"/>
+      <rect x="150" y="86" width="196" height="340" rx="34" fill="#6d5bff"/>
       <rect x="168" y="116" width="160" height="280" rx="16" fill="#1C1340"/>
       <rect x="226" y="100" width="44" height="8" rx="4" fill="#CBB8FF"/>
       <circle cx="248" cy="236" r="104" fill="url(#cpGlow)"/>
@@ -224,87 +123,86 @@ if ($cpVersion === '') {
       <circle cx="248" cy="236" r="50" fill="url(#cpBtn)"/>
       <g transform="rotate(26 300 360)"><rect x="276" y="236" width="56" height="170" rx="28" fill="#ffffff"/><circle cx="304" cy="250" r="30" fill="#ffffff"/></g>
     </svg>
-    <div>
-      <h1>CrowdPlay<?php if ($cpVersion !== ''): ?> <span class="cp-ver"><?= $h($cpVersion) ?></span><?php endif; ?></h1>
-      <p class="cp-tag">Put the show in their hands.</p>
+    <div class="me-auto">
+      <h1 class="h4 mb-0 d-flex align-items-center gap-2">CrowdPlay<?php if ($cpVersion !== ''): ?> <span class="badge text-bg-secondary align-middle" style="font-size:.55em"><?= $h($cpVersion) ?></span><?php endif; ?></h1>
+      <div class="text-secondary small">Put the show in their hands.</div>
     </div>
-    <div class="cp-status">
-      <span class="cp-dot <?= $configured ? '' : 'off' ?>"></span>
-      <span id="cpStatusText"><?= $configured ? 'Relay configured' : 'Not configured' ?></span>
-    </div>
+    <span class="badge rounded-pill <?= $configured ? 'text-bg-secondary' : 'text-bg-warning' ?>" id="cpStatusBadge"><?= $configured ? 'Checking…' : 'Not configured' ?></span>
   </header>
-
-  <div style="text-align:right; margin:-10px 2px 14px">
-    <a href="#" id="cpReplayTour" style="font-size:12.5px; font-weight:600; text-decoration:none">&#9654; Replay walkthrough</a>
-  </div>
 
   <form id="cpForm" onsubmit="return false;">
     <!-- Relay -->
-    <section class="cp-card" id="cpCardRelay">
-      <h2><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5a7 7 0 0 1 14 0"/><path d="M8 15a4 4 0 0 1 8 0"/><circle cx="12" cy="18" r="1.4" fill="currentColor" stroke="none"/></svg>Your show</h2>
+    <section class="card mb-3" id="cpCardRelay"><div class="card-body">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12.5a7 7 0 0 1 14 0"/><path d="M8 15a4 4 0 0 1 8 0"/><circle cx="12" cy="18" r="1.4" fill="currentColor" stroke="none"/></svg>Your show</h2>
       <p class="cp-sub">CrowdPlay is hosted for you &mdash; there's nothing to deploy and no port to open. This player is already connected; just give your show a name.</p>
-      <label class="cp-lab">Show name <span class="cp-muted">&mdash; appears in your embed link; must be unique</span></label>
-      <input type="text" id="showId" name="showId" value="<?= $h($showId) ?>" placeholder="my-show">
-      <label class="cp-lab">License key <span class="cp-muted">(optional)</span></label>
-      <input type="password" id="licenseKey" name="licenseKey" autocomplete="off" value="<?= $h($licenseKey) ?>" placeholder="paste your license key">
-      <p class="cp-sub" style="margin:6px 0 0; font-size:12.5px">CrowdPlay works without a key. A license key is optional and raises the per-hour and control limits.<?php if ($upgradeUrl !== ''): ?> <a href="<?= $h($upgradeUrl) ?>" target="_blank" rel="noopener">Details</a>.<?php endif; ?></p>
+      <label class="form-label fw-semibold small mb-1" for="showId">Show name <span class="cp-muted fw-normal">&mdash; appears in your embed link; must be unique</span></label>
+      <input type="text" class="form-control" id="showId" name="showId" value="<?= $h($showId) ?>" placeholder="my-show">
+      <label class="form-label fw-semibold small mb-1 mt-3" for="licenseKey">License key <span class="cp-muted fw-normal">(optional)</span></label>
+      <input type="password" class="form-control" id="licenseKey" name="licenseKey" autocomplete="off" value="<?= $h($licenseKey) ?>" placeholder="paste your license key">
+      <p class="cp-sub mt-2 mb-0" style="font-size:.78rem">CrowdPlay works without a key. A license key is optional and raises the per-hour and control limits.<?php if ($upgradeUrl !== ''): ?> <a href="<?= $h($upgradeUrl) ?>" target="_blank" rel="noopener">Details</a>.<?php endif; ?></p>
       <!-- Relay URL is hosted for everyone; kept as a hidden field (feeds the embed
            snippet builder and the save path) rather than a self-host setting. -->
       <input type="hidden" id="relayUrl" name="relayUrl" value="<?= $h($relayUrl) ?>">
-      <details class="cp-adv">
-        <summary>Advanced</summary>
-        <div class="cp-grid2">
-          <div><label class="cp-lab">Local FPP command API</label>
-            <input type="text" id="fppApi" name="fppApi" value="<?= $h($fppApi) ?>"></div>
-          <div><label class="cp-lab">Poll hold seconds (1&ndash;300)</label>
-            <input type="number" id="holdSec" name="holdSec" min="1" max="300" value="<?= $h($holdSec) ?>"></div>
+      <details class="mt-3">
+        <summary class="cp-sub mb-0" style="cursor:pointer">Advanced</summary>
+        <div class="cp-grid2 mt-2">
+          <div><label class="form-label fw-semibold small mb-1" for="fppApi">Local FPP command API</label>
+            <input type="text" class="form-control" id="fppApi" name="fppApi" value="<?= $h($fppApi) ?>"></div>
+          <div><label class="form-label fw-semibold small mb-1" for="holdSec">Poll hold seconds (1&ndash;300)</label>
+            <input type="number" class="form-control" id="holdSec" name="holdSec" min="1" max="300" value="<?= $h($holdSec) ?>"></div>
         </div>
       </details>
-    </section>
+    </div></section>
 
     <!-- Location -->
-    <section class="cp-card" id="cpCardLoc">
-      <h2><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.3"/></svg>Location gating</h2>
+    <section class="card mb-3" id="cpCardLoc"><div class="card-body">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.3"/></svg>Location gating</h2>
       <p class="cp-sub">Optionally require a visitor to be near the show. Checked at the relay from the visitor's device; coordinates aren't stored.</p>
-      <label class="cp-switch"><input type="checkbox" id="locEnabled" name="locEnabled" <?= !empty($loc['enabled']) ? 'checked' : '' ?>> Require visitors to be near the show</label>
-      <div class="cp-inline" style="margin-top:12px">
-        <div style="flex:1 1 150px"><label class="cp-lab">Latitude</label>
-          <input type="text" id="locLat" name="locLat" value="<?= $h($loc['lat'] ?? '') ?>"></div>
-        <div style="flex:1 1 150px"><label class="cp-lab">Longitude</label>
-          <input type="text" id="locLon" name="locLon" value="<?= $h($loc['lon'] ?? '') ?>"></div>
-        <button type="button" class="cp-btn ghost" onclick="cpUseFppLocation()">Use FPP's location</button>
-        <button type="button" class="cp-btn ghost" onclick="cpUseMyLocation()">Use my location</button>
+      <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" id="locEnabled" name="locEnabled" <?= !empty($loc['enabled']) ? 'checked' : '' ?>>
+        <label class="form-check-label fw-semibold" for="locEnabled">Require visitors to be near the show</label>
       </div>
-      <p class="cp-sub" style="margin-top:6px">&ldquo;Use FPP's location&rdquo; pulls the coordinates FPP already has in <strong>Settings &rarr; Localization</strong> (works here on FPP's HTTP page). &ldquo;Use my location&rdquo; reads this device's GPS but needs an HTTPS page. You can also <a href="https://www.google.com/maps" target="_blank" rel="noopener">look up your coordinates</a> (right-click your spot in Google Maps) and type them in.</p>
-      <div class="cp-grid2" style="margin-top:4px">
-        <div><label class="cp-lab">Allowed radius (m)</label>
-          <input type="number" id="locRadius" name="locRadius" min="0" value="<?= $h($loc['radiusM'] ?? 300) ?>"></div>
-        <div><label class="cp-lab">Device tolerance (m) <span class="cp-muted">&mdash; GPS drift</span></label>
-          <input type="number" id="locTolerance" name="locTolerance" min="0" value="<?= $h($loc['toleranceM'] ?? 50) ?>"></div>
+      <div class="cp-inline mt-3">
+        <div style="flex:1 1 150px"><label class="form-label fw-semibold small mb-1" for="locLat">Latitude</label>
+          <input type="text" class="form-control" id="locLat" name="locLat" value="<?= $h($loc['lat'] ?? '') ?>"></div>
+        <div style="flex:1 1 150px"><label class="form-label fw-semibold small mb-1" for="locLon">Longitude</label>
+          <input type="text" class="form-control" id="locLon" name="locLon" value="<?= $h($loc['lon'] ?? '') ?>"></div>
+        <button type="button" class="btn btn-secondary" onclick="cpUseFppLocation()">Use FPP's location</button>
+        <button type="button" class="btn btn-secondary" onclick="cpUseMyLocation()">Use my location</button>
       </div>
-      <label class="cp-lab">If the visitor denies location permission</label>
-      <select id="locOnDenied" name="locOnDenied">
+      <p class="cp-sub mt-2">&ldquo;Use FPP's location&rdquo; pulls the coordinates FPP already has in <strong>Settings &rarr; Localization</strong> (works here on FPP's HTTP page). &ldquo;Use my location&rdquo; reads this device's GPS but needs an HTTPS page. You can also <a href="https://www.google.com/maps" target="_blank" rel="noopener">look up your coordinates</a> (right-click your spot in Google Maps) and type them in.</p>
+      <div class="cp-grid2">
+        <div><label class="form-label fw-semibold small mb-1" for="locRadius">Allowed radius (m)</label>
+          <input type="number" class="form-control" id="locRadius" name="locRadius" min="0" value="<?= $h($loc['radiusM'] ?? 300) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="locTolerance">Device tolerance (m) <span class="cp-muted fw-normal">&mdash; GPS drift</span></label>
+          <input type="number" class="form-control" id="locTolerance" name="locTolerance" min="0" value="<?= $h($loc['toleranceM'] ?? 50) ?>"></div>
+      </div>
+      <label class="form-label fw-semibold small mb-1 mt-3" for="locOnDenied">If the visitor denies location permission</label>
+      <select class="form-select" id="locOnDenied" name="locOnDenied">
         <option value="strict" <?= (($loc['onDenied'] ?? 'strict') === 'strict') ? 'selected' : '' ?>>Deny the request (strict)</option>
         <option value="lenient" <?= (($loc['onDenied'] ?? '') === 'lenient') ? 'selected' : '' ?>>Allow anyway (lenient)</option>
       </select>
-    </section>
+    </div></section>
 
     <!-- Bot protection -->
-    <section class="cp-card" id="cpCardBot">
-      <h2><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Bot protection</h2>
+    <section class="card mb-3" id="cpCardBot"><div class="card-body">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Bot protection</h2>
       <p class="cp-sub">Add a Cloudflare &ldquo;confirm you&rsquo;re human&rdquo; check before a press goes through. <strong>Off by default</strong> &mdash; the relay already rate-limits every press (cooldown, per-visitor burst limit, hourly cap, duplicate-press guard), so most shows don&rsquo;t need this. Turning it on can occasionally show a challenge, and some phone browsers struggle with it inside an embedded page, so leave it off unless you&rsquo;re seeing abuse.</p>
-      <label class="cp-switch"><input type="checkbox" id="tsRequired" name="tsRequired" <?= !empty($cfg['turnstileRequired']) ? 'checked' : '' ?>> Require a human check (Turnstile)</label>
-    </section>
+      <div class="form-check form-switch">
+        <input class="form-check-input" type="checkbox" id="tsRequired" name="tsRequired" <?= !empty($cfg['turnstileRequired']) ? 'checked' : '' ?>>
+        <label class="form-check-label fw-semibold" for="tsRequired">Require a human check (Turnstile)</label>
+      </div>
+    </div></section>
 
     <!-- Commands -->
-    <section class="cp-card" id="cpCardCmd">
-      <h2><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9h6M7 13h10"/></svg>Exposed commands</h2>
+    <section class="card mb-3" id="cpCardCmd"><div class="card-body">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9h6M7 13h10"/></svg>Exposed commands</h2>
       <p class="cp-sub">Only commands you add here can be triggered. For each one, pick a <b>Command Preset</b> you built in FPP (Content&nbsp;Setup&nbsp;&rarr;&nbsp;Command&nbsp;Presets &mdash; easiest, no JSON) or a raw FPP command with its arguments. What you pick stays on this player &mdash; the relay only learns the label, lane, cooldown, duration and (optional) button image.</p>
       <div id="cpCmdBody" class="cp-cmds"></div>
-      <button type="button" class="cp-add" onclick="cpAddRow()">+ Add command</button>
-      <p class="cp-sub" style="margin:10px 0 0">Without a license key, a show can expose up to <b>3</b> controls and take <b>30</b> presses per hour (shared across all controls). A license key raises both limits. <b>Custom button images</b> are a licensed feature &mdash; add a PNG/JPG/WEBP/GIF (max 512&nbsp;KB) per control; free shows show plain text buttons.</p>
-      <div style="margin:14px 0 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <label class="cp-lab" for="showTz" style="margin:0">Show time zone</label>
+      <button type="button" class="btn btn-outline-primary w-100 mt-3" onclick="cpAddRow()">+ Add command</button>
+      <p class="cp-sub mt-3 mb-0">Without a license key, a show can expose up to <b>3</b> controls and take <b>30</b> presses per hour (shared across all controls). A license key raises both limits. <b>Custom button images</b> are a licensed feature &mdash; add a PNG/JPG/WEBP/GIF (max 512&nbsp;KB) per control; free shows show plain text buttons.</p>
+      <div class="d-flex align-items-center gap-2 flex-wrap mt-3">
+        <label class="form-label fw-semibold small mb-0" for="showTz">Show time zone</label>
         <?php
           $tzList = ['America/New_York','America/Chicago','America/Denver','America/Phoenix',
                      'America/Los_Angeles','America/Anchorage','Pacific/Honolulu','America/Toronto',
@@ -312,58 +210,63 @@ if ($cpVersion === '') {
                      'Europe/Berlin','Australia/Sydney','Pacific/Auckland','UTC'];
           if ($showTz !== '' && !in_array($showTz, $tzList, true)) array_unshift($tzList, $showTz);
         ?>
-        <select id="showTz" name="showTz" style="max-width:260px">
+        <select class="form-select form-select-sm" id="showTz" name="showTz" style="max-width:260px">
           <?php foreach ($tzList as $tz): ?>
             <option value="<?= $h($tz) ?>" <?= ($showTz === $tz ? 'selected' : '') ?>><?= $h($tz) ?></option>
           <?php endforeach; ?>
         </select>
-        <span class="cp-muted" style="font-size:12px">Used for the per-control <b>Schedule</b> windows above.</span>
+        <span class="cp-muted small">Used for the per-control <b>Schedule</b> windows above.</span>
       </div>
-    </section>
+    </div></section>
 
     <!-- Widget appearance (premium) -->
-    <section class="cp-card" id="cpCardStyle">
-      <h2><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.9 2-2 0-1.2-1-1.8-1-2.8 0-.7.6-1.2 1.4-1.2H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/></svg>Widget appearance</h2>
-      <p class="cp-sub">Match the buttons to your site. Applied on licensed shows; without a license key the widget uses the default look. Every widget carries a small &ldquo;Powered by CrowdPlay&rdquo; badge. Re-run Start after changing.</p>
+    <section class="card mb-3" id="cpCardStyle"><div class="card-body">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.9 2-2 0-1.2-1-1.8-1-2.8 0-.7.6-1.2 1.4-1.2H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/></svg>Widget appearance</h2>
+      <p class="cp-sub">Match the buttons to your site. Applied on licensed shows; without a license key the widget uses the default look. Re-run Start after changing.</p>
       <div class="cp-grid2">
-        <div><label class="cp-lab">Button color</label>
-          <input type="color" id="wgButtonColor" name="wgButtonColor" value="<?= $h(($widget['buttonColor'] ?? '') ?: '#6d5bff') ?>"></div>
-        <div><label class="cp-lab">Text color</label>
-          <input type="color" id="wgTextColor" name="wgTextColor" value="<?= $h(($widget['textColor'] ?? '') ?: '#ffffff') ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="wgButtonColor">Button color</label>
+          <input type="color" class="form-control form-control-color" id="wgButtonColor" name="wgButtonColor" value="<?= $h(($widget['buttonColor'] ?? '') ?: '#6d5bff') ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="wgTextColor">Text color</label>
+          <input type="color" class="form-control form-control-color" id="wgTextColor" name="wgTextColor" value="<?= $h(($widget['textColor'] ?? '') ?: '#ffffff') ?>"></div>
       </div>
-      <label class="cp-lab">Headline <span class="cp-muted">&mdash; shown above the buttons; optional</span></label>
-      <input type="text" id="wgHeadline" name="wgHeadline" maxlength="60" value="<?= $h($widget['headline'] ?? '') ?>" placeholder="Control the lights!">
-    </section>
+      <label class="form-label fw-semibold small mb-1 mt-3" for="wgHeadline">Headline <span class="cp-muted fw-normal">&mdash; shown above the buttons; optional</span></label>
+      <input type="text" class="form-control" id="wgHeadline" name="wgHeadline" maxlength="60" value="<?= $h($widget['headline'] ?? '') ?>" placeholder="Control the lights!">
+      <div class="form-check form-switch mt-3">
+        <input class="form-check-input" type="checkbox" id="wgHideBadge" name="wgHideBadge" <?= $hideBadge ? 'checked' : '' ?>>
+        <label class="form-check-label fw-semibold" for="wgHideBadge">Hide the &ldquo;Powered by CrowdPlay&rdquo; badge <span class="badge text-bg-light border ms-1">licensed</span></label>
+      </div>
+      <p class="cp-sub mt-1 mb-0">Off by default &mdash; the small badge appears on every widget. Turning it off needs a license key; the relay keeps the badge on free shows.</p>
+    </div></section>
 
     <!-- Embed -->
-    <section class="cp-card" id="cpCardEmbed">
-      <h2><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3"/></svg>Embed</h2>
+    <section class="card mb-3" id="cpCardEmbed"><div class="card-body">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 9l-4 3 4 3M16 9l4 3-4 3"/></svg>Embed</h2>
       <p class="cp-sub">Each control is its own button, so you can place them anywhere on your site or Remote Falcon page. Copy one snippet per control below &mdash; or grab all buttons as a single widget.</p>
-      <label class="cp-lab">One button per control <span class="cp-muted">&mdash; paste each wherever you like</span></label>
-      <textarea class="cp-embed" id="cpEmbed" rows="8" readonly onclick="this.select()"></textarea>
-      <div><button type="button" class="cp-btn ghost cp-copy" onclick="cpCopyEmbed()">Copy per-control code</button></div>
-      <details class="cp-adv">
-        <summary>Or: all buttons as one widget</summary>
-        <textarea class="cp-embed" id="cpEmbedAll" rows="3" readonly onclick="this.select()" style="margin-top:8px"></textarea>
-        <div><button type="button" class="cp-btn ghost cp-copy" onclick="cpCopyEmbed('cpEmbedAll')">Copy single-widget code</button></div>
+      <label class="form-label fw-semibold small mb-1" for="cpEmbed">One button per control <span class="cp-muted fw-normal">&mdash; paste each wherever you like</span></label>
+      <textarea class="form-control cp-embed" id="cpEmbed" rows="8" readonly onclick="this.select()"></textarea>
+      <button type="button" class="btn btn-secondary btn-sm mt-2" onclick="cpCopyEmbed()">Copy per-control code</button>
+      <details class="mt-3">
+        <summary class="cp-sub mb-0" style="cursor:pointer">Or: all buttons as one widget</summary>
+        <textarea class="form-control cp-embed mt-2" id="cpEmbedAll" rows="3" readonly onclick="this.select()"></textarea>
+        <button type="button" class="btn btn-secondary btn-sm mt-2" onclick="cpCopyEmbed('cpEmbedAll')">Copy single-widget code</button>
       </details>
-    </section>
+    </div></section>
 
     <!-- Analytics -->
-    <section class="cp-card" id="cpCardStats">
-      <h2><svg class="ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Analytics</h2>
+    <section class="card mb-3" id="cpCardStats"><div class="card-body">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Analytics</h2>
       <p class="cp-sub">How many times each control has been pressed &mdash; live counts from the relay.</p>
       <div id="cpStats" class="cp-muted">Loading&hellip;</div>
-      <div style="margin-top:12px"><button type="button" class="cp-btn ghost" onclick="cpLoadStats()">Refresh</button></div>
-    </section>
+      <button type="button" class="btn btn-secondary btn-sm mt-3" onclick="cpLoadStats()">Refresh</button>
+    </div></section>
 
     <div class="cp-actions">
-      <button type="button" class="cp-btn primary" onclick="cpSave()">Save</button>
-      <button type="button" class="cp-btn ghost" onclick="cpStart()">Start now</button>
-      <button type="button" class="cp-btn ghost" onclick="cpStop()">Stop now</button>
+      <button type="button" class="btn btn-primary" onclick="cpSave()">Save</button>
+      <button type="button" class="btn btn-secondary" onclick="cpStart()">Start now</button>
+      <button type="button" class="btn btn-secondary" onclick="cpStop()">Stop now</button>
       <span id="cpMsg"></span>
     </div>
-    <p class="cp-sub" style="margin:8px 2px 0; font-size:12.5px"><b>Start now</b> works immediately. To have CrowdPlay start automatically before your show, add the <b>CrowdPlay&nbsp;-&nbsp;Start</b> command to your schedule &mdash; that command becomes available after you restart FPPD once (FPP shows a &ldquo;restart&rdquo; banner right after installing the plugin).</p>
+    <p class="cp-sub mt-2" style="font-size:.78rem"><b>Start now</b> works immediately. To have CrowdPlay start automatically before your show, add the <b>CrowdPlay&nbsp;-&nbsp;Start</b> command to your schedule &mdash; that command becomes available after you restart FPPD once (FPP shows a &ldquo;restart&rdquo; banner right after installing the plugin).</p>
   </form>
 </div>
 
@@ -437,46 +340,43 @@ function cpRow(c = {}) {
   card.className = 'cp-cmd';
   card.innerHTML =
     '<div class="cp-cmd-head">'
-      + '<input type="text" class="f-label" placeholder="Button label — e.g. Make Santa Wave" title="The button text your visitors see.">'
-      + '<button type="button" class="cp-rm" title="Remove this command" aria-label="Remove command" onclick="this.closest(\'.cp-cmd\').remove()">&times;</button>'
+      + '<input type="text" class="form-control f-label" placeholder="Button label — e.g. Make Santa Wave" title="The button text your visitors see.">'
+      + '<button type="button" class="btn btn-sm btn-outline-danger cp-rm" title="Remove this command" aria-label="Remove command" onclick="this.closest(\'.cp-cmd\').remove()">&times;</button>'
     + '</div>'
     + '<div class="cp-cmd-body">'
       + CP_FLD('cp-fld-wide', 'Runs',
-          '<select class="f-cmd"></select>',
+          '<select class="form-select form-select-sm f-cmd"></select>',
           'What this control runs: pick a saved FPP Command Preset (it carries its own arguments), or an FPP Command. Manage these in FPP under Content Setup.')
       + CP_FLD('cp-fld-wide f-argsfld', 'Args (JSON)',
-          '<input type="text" class="f-args" placeholder="[]">',
+          '<input type="text" class="form-control form-control-sm f-args" placeholder="[]">',
           'Only for a raw FPP Command (a preset carries its own). A JSON array of arguments in order, e.g. [&quot;Wave.fseq&quot;, false, true, true]. Leave blank for none.')
-      + CP_FLD('', 'Mode',
-          '<select class="f-mode"><option value="overlay">overlay</option><option value="interrupt">interrupt</option></select>',
-          'overlay = runs on top of the show without interrupting it (recommended). interrupt = takes over the show, like a Remote Falcon request.')
       + CP_FLD('', 'Lane',
-          '<input type="text" class="f-lane" value="default">',
+          '<input type="text" class="form-control form-control-sm f-lane" value="default">',
           'Resource-group name. Same lane = presses run one at a time (queued); different lanes run at once. Put controls that share a prop on the same lane. &quot;default&quot; is fine if unsure.')
       + CP_FLD('', 'Cooldown (s)',
-          '<input type="number" class="f-cool" min="0" value="0">',
+          '<input type="number" class="form-control form-control-sm f-cool" min="0" value="0">',
           'Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.')
       + CP_FLD('', 'Duration (s)',
-          '<input type="number" class="f-dur" min="0" value="0">',
+          '<input type="number" class="form-control form-control-sm f-dur" min="0" value="0">',
           'How long the effect runs before its lane frees up. Paces the queue when a press has no natural end. 0 = treat as instant.')
       + CP_FLD('', 'ID',
-          '<input type="text" class="f-id" placeholder="auto from label">',
+          '<input type="text" class="form-control form-control-sm f-id" placeholder="auto from label">',
           'Internal id, also used in the embed URL. Leave blank to auto-fill it from the Label. Must be unique.')
       + CP_FLD('', 'Schedule',
           '<span class="cp-schedcell"><input type="hidden" class="f-sched">'
-            + '<button type="button" class="cp-btn ghost f-schedbtn" title="Set days/hours this control is available" style="padding:6px 10px;font-size:13px;white-space:nowrap">Always</button></span>',
+            + '<button type="button" class="btn btn-sm btn-outline-secondary f-schedbtn" title="Set days/hours this control is available" style="white-space:nowrap">Always</button></span>',
           'Optional (premium): limit this control to certain days/hours. Outside its window visitors see it disabled with a &quot;Back &lt;when&gt;&quot; note. Times use the Show time zone below.')
       + CP_FLD('', 'Image',
           '<div class="cp-imgwrap">'
-            + '<img class="f-imgprev" alt="" style="display:none;width:34px;height:34px;object-fit:contain;border-radius:6px;vertical-align:middle">'
+            + '<img class="f-imgprev" alt="" style="display:none">'
             + '<input type="hidden" class="f-img">'
             + '<input type="file" class="f-imgfile" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" style="display:none">'
-            + '<button type="button" class="cp-btn ghost f-imgbtn" style="padding:6px 10px;font-size:13px">Add</button>'
-            + '<button type="button" class="cp-btn ghost f-imgclr" title="Remove image" style="display:none;padding:6px 9px;font-size:13px">&times;</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary f-imgbtn">Add</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary f-imgclr" title="Remove image" style="display:none">&times;</button>'
           + '</div>',
           'Optional button background image (premium). PNG, JPG, WEBP, GIF or SVG, up to 512 KB. SVG scales crispest.')
-      + CP_FLD('cp-fld-pub', 'Public',
-          '<label class="cp-switch2"><input type="checkbox" class="f-pub" checked><span>Visible to visitors</span></label>',
+      + CP_FLD('', 'Public',
+          '<div class="form-check form-switch mb-0"><input class="form-check-input f-pub" type="checkbox" checked><span class="form-check-label small">Visible to visitors</span></div>',
           'If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.')
     + '</div>';
   card.querySelector('.f-label').value = c.label || '';
@@ -484,7 +384,6 @@ function cpRow(c = {}) {
   card.querySelector('.f-args').value = (c.args && c.args.length) ? JSON.stringify(c.args) : '';
   cpFillCmdSelect(card.querySelector('.f-cmd'),
     c.preset ? ('preset:'+c.preset) : (c.fppCommand ? ('cmd:'+c.fppCommand) : ''));
-  card.querySelector('.f-mode').value = (c.mode === 'interrupt') ? 'interrupt' : 'overlay';
   card.querySelector('.f-lane').value = c.lane || 'default';
   card.querySelector('.f-cool').value = c.cooldownSec || 0;
   card.querySelector('.f-dur').value = c.durationSec || 0;
@@ -565,14 +464,13 @@ function cpSchedPopEl(){
   for(let i=0;i<7;i++){ days+='<label class="cp-sd"><input type="checkbox" class="cp-sd-cb" value="'+i+'">'+D[i].slice(0,2)+'</label>'; }
   p.innerHTML='<div class="cp-schedttl">Available on</div><div class="cp-sddays">'+days+'</div>'
     +'<div class="cp-schedhint">No day checked = every day</div>'
-    +'<div class="cp-sdtimes"><label>From<input type="time" class="cp-sd-start"></label><label>To<input type="time" class="cp-sd-end"></label></div>'
+    +'<div class="cp-sdtimes"><label>From<input type="time" class="form-control form-control-sm cp-sd-start"></label><label>To<input type="time" class="form-control form-control-sm cp-sd-end"></label></div>'
     +'<div class="cp-schedhint">Both times blank = all day</div>'
-    +'<div class="cp-sdbtns"><button type="button" class="cp-btn ghost cp-sd-clear" style="padding:5px 10px;font-size:12px">Clear</button>'
-    +'<button type="button" class="cp-btn cp-sd-done" style="padding:5px 12px;font-size:12px">Done</button></div>';
+    +'<div class="cp-sdbtns"><button type="button" class="btn btn-sm btn-outline-secondary cp-sd-clear">Clear</button>'
+    +'<button type="button" class="btn btn-sm btn-primary cp-sd-done">Done</button></div>';
   // Append inside #cpWrap (not <body>) so the popover inherits the plugin's CSS
-  // variables (--cp-card background, --cp-ink text, dark-mode overrides). On
-  // <body> those vars are undefined and the box renders transparent. #cpWrap is
-  // position:static, so our document-relative top/left still place it correctly.
+  // variables (--cp-card background, --cp-ink text). #cpWrap is position:static,
+  // so our document-relative top/left still place it correctly.
   (document.getElementById('cpWrap') || document.body).appendChild(p);
   p.querySelector('.cp-sd-clear').onclick=()=>cpSchedApply(true);
   p.querySelector('.cp-sd-done').onclick=()=>cpSchedApply(false);
@@ -613,8 +511,11 @@ function cpCollect(){
     const sel=v('.f-cmd'); const opt=sel.selectedOptions && sel.selectedOptions[0];
     const type=opt?opt.dataset.type:''; const name=opt?(opt.dataset.name||''):'';
     if(!label && !name) return;
+    // Every exposed control runs as an overlay (on top of the show). The old
+    // interrupt mode was never wired through, so the picker is gone; keep the
+    // field in the payload for the relay/save schema.
     const row={ id:v('.f-id').value.trim(), label,
-      mode:v('.f-mode').value, lane:v('.f-lane').value.trim()||'default',
+      mode:'overlay', lane:v('.f-lane').value.trim()||'default',
       cooldownSec:parseInt(v('.f-cool').value||'0',10), durationSec:parseInt(v('.f-dur').value||'0',10),
       publicSafe:v('.f-pub').checked, image:v('.f-img').value.trim() };
     const schRaw=v('.f-sched').value.trim();
@@ -630,6 +531,7 @@ async function cpSave(){
   const fd=new FormData(document.getElementById('cpForm'));
   fd.set('locEnabled', document.getElementById('locEnabled').checked ? '1' : '');
   fd.set('tsRequired', document.getElementById('tsRequired').checked ? '1' : '');
+  fd.set('wgHideBadge', document.getElementById('wgHideBadge').checked ? '1' : '');
   fd.set('commandsJson', JSON.stringify(cpCollect()));
   try{
     const res=await fetch(cpUrl('save.php'),{method:'POST',body:fd,cache:'no-store'});
@@ -671,6 +573,7 @@ async function cpStart(){
 async function cpStop(){
   const d = await cpPluginAction('stop.php');
   msg((d && d.ok) ? 'Stopped ✓' : ('Stop failed: ' + ((d && d.message) || 'unknown error')), !(d && d.ok));
+  cpRefreshStatus();
 }
 
 function cpUseMyLocation(){
@@ -755,10 +658,22 @@ function cpCopyEmbed(which){
   const t=document.getElementById(which||'cpEmbed'); t.select();
   navigator.clipboard ? navigator.clipboard.writeText(t.value).then(()=>msg('Embed code copied ✓')) : document.execCommand('copy');
 }
-function cpRefreshStatus(){
-  const ok = document.getElementById('relayUrl').value.trim() && document.getElementById('showId').value.trim();
-  document.querySelector('#cpWrap .cp-dot').classList.toggle('off', !ok);
-  document.getElementById('cpStatusText').textContent = ok ? 'Relay configured' : 'Not configured';
+
+// Live status badge in the header. Beyond "is it configured", ask status.php
+// whether the poll daemon is actually running on this player.
+async function cpRefreshStatus(){
+  const badge=document.getElementById('cpStatusBadge');
+  const configured = document.getElementById('relayUrl').value.trim() && document.getElementById('showId').value.trim();
+  const set=(cls,txt)=>{ badge.className='badge rounded-pill '+cls; badge.textContent=txt; };
+  if(!configured){ set('text-bg-warning','Not configured'); return; }
+  set('text-bg-secondary','Checking…');
+  try{
+    const r=await fetch(cpUrl('status.php'),{cache:'no-store'});
+    const d=await r.json();
+    if(d.running) set('text-bg-success','Running');
+    else if(d.enabled) set('text-bg-warning','Enabled — not running');
+    else set('text-bg-secondary','Stopped');
+  }catch(e){ set('text-bg-secondary','Configured'); }
 }
 
 async function cpLoadFppCommands(){
@@ -798,7 +713,7 @@ async function cpLoadStats(){
       return;
     }
     const cap = d.hourlyCap ? (d.lastHourTotal+' / '+d.hourlyCap+' this hour') : (d.lastHourTotal+' this hour (uncapped)');
-    let html='<div style="margin-bottom:10px"><b style="text-transform:capitalize">'+cpEsc(d.tier||'free')+'</b> tier &middot; '+cap+'</div>';
+    let html='<div class="mb-2"><b class="text-capitalize">'+cpEsc(d.tier||'free')+'</b> tier &middot; '+cap+'</div>';
     if(!d.commands || !d.commands.length){ html+='<div class="cp-muted">No presses yet.</div>'; }
     else{
       html+='<table class="cp-stats"><thead><tr><th>Control</th><th style="text-align:right">Total</th><th style="text-align:right">Last hour</th></tr></thead><tbody>';
@@ -827,96 +742,10 @@ cpLoadFppCommands();
 cpLoadPresets();
 cpUpdateEmbed();
 cpLoadStats();
+cpRefreshStatus();
 // Relay URL is fixed (hosted for everyone) - only the show name affects the embed.
 document.getElementById('showId').addEventListener('input', ()=>{ cpUpdateEmbed(); cpRefreshStatus(); });
 // Keep the per-control embeds in sync as labels/ids/public toggles change.
 document.getElementById('cpCmdBody').addEventListener('input', cpUpdateEmbed);
 document.getElementById('cpCmdBody').addEventListener('change', cpUpdateEmbed);
-
-// --- First-run guided walkthrough (spotlight + popup over this page) ---
-const CP_TOUR_STEPS = [
-  { selector:'.cp-hero', title:'Welcome to CrowdPlay',
-    text:"Let your show's visitors trigger effects from a button on your own site — without exposing this player to the internet. Here's the 60-second setup." },
-  { selector:'#cpCardRelay', title:'1. Name your show',
-    text:"Good news — you're already connected. CrowdPlay is hosted for you, so there's nothing to deploy. Just give your show a name (it becomes part of your embed link). Paste a license key to lift the free-tier limit, or leave it blank to start free." },
-  { selector:'#cpCardLoc', title:'2. Location (optional)',
-    text:'Want only people AT the show to play? Turn this on, drop your location, and set a radius. Leave it off to let anyone with the link join.' },
-  { selector:'#cpCardCmd', title:'3. Choose what they can trigger',
-    text:'Add each FPP command you want to expose — only these can run; the raw command never leaves this player. Set a cooldown, a lane so repeats for one prop queue up, and whether it’s public.' },
-  { selector:'#cpCardStyle', title:'4. Make it yours',
-    text:'With a license key, set the button colors and a headline so the widget matches your site. Without one, the widget uses the default look with a small “Powered by CrowdPlay” badge.' },
-  { selector:'#cpCardEmbed', title:'5. Put it on your site',
-    text:'Each control is its own button — copy one snippet per control and place them anywhere, or grab all buttons as a single widget. Works even where custom scripts are stripped.' },
-  { selector:'#cpCardStats', title:'6. See what lands',
-    text:'Watch how many times each control gets pressed — live counts from the relay. Handy for spotting the crowd favorites.' },
-  { selector:'.cp-actions', title:'7. Go live',
-    text:'Save, then press Start now to go live immediately — your controls light up in the widget within seconds. To schedule CrowdPlay to start automatically before your show, restart FPPD once (FPP shows a “restart” banner right after you install the plugin) so the “CrowdPlay - Start” command is available to the scheduler. That’s it — the show is in their hands.' }
-];
-let cpTourIndex = -1, cpTourReposition = null;
-function cpTourBuild(){
-  if(document.getElementById('cp-tour-popup')) return;
-  // Append inside #cpWrap so the fixed-position tour elements inherit the
-  // scoped, theme-aware --cp-* color tokens (which aren't defined on <body>).
-  const root=document.getElementById('cpWrap')||document.body;
-  const hl=document.createElement('div'); hl.id='cp-tour-highlight'; root.appendChild(hl);
-  const arrow=document.createElement('div'); arrow.id='cp-tour-arrow'; root.appendChild(arrow);
-  const p=document.createElement('div'); p.id='cp-tour-popup';
-  p.innerHTML='<div class="t-of" id="cp-tour-of"></div><div class="t-title" id="cp-tour-title"></div>'+
-    '<div class="t-text" id="cp-tour-text"></div><div class="t-row">'+
-    '<button class="t-skip" id="cp-tour-skip">Skip</button><span class="spacer"></span>'+
-    '<button id="cp-tour-back">Back</button><button class="t-next" id="cp-tour-next">Next</button></div>';
-  root.appendChild(p);
-  document.getElementById('cp-tour-back').addEventListener('click', ()=>cpTourGo(cpTourIndex-1));
-  document.getElementById('cp-tour-next').addEventListener('click', ()=>cpTourGo(cpTourIndex+1));
-  document.getElementById('cp-tour-skip').addEventListener('click', cpTourEnd);
-}
-function cpTourStart(){ cpTourBuild(); cpTourGo(0); }
-function cpTourGo(i){
-  if(i<0) return;
-  if(i>=CP_TOUR_STEPS.length){ cpTourEnd(); return; }
-  cpTourIndex=i; const step=CP_TOUR_STEPS[i];
-  const target=document.querySelector(step.selector);
-  if(!target){ cpTourGo(i+1); return; }
-  document.getElementById('cp-tour-of').textContent='Step '+(i+1)+' of '+CP_TOUR_STEPS.length;
-  document.getElementById('cp-tour-title').textContent=step.title;
-  document.getElementById('cp-tour-text').textContent=step.text;
-  document.getElementById('cp-tour-back').disabled=(i===0);
-  document.getElementById('cp-tour-next').textContent=(i===CP_TOUR_STEPS.length-1)?'Finish':'Next';
-  target.scrollIntoView({behavior:'smooth', block:'center'});
-  clearTimeout(cpTourReposition); cpTourReposition=setTimeout(cpTourPosition, 280);
-}
-function cpTourPosition(){
-  const step=CP_TOUR_STEPS[cpTourIndex]; const target=step && document.querySelector(step.selector);
-  if(!target) return;
-  const r=target.getBoundingClientRect(), pad=6;
-  const hl=document.getElementById('cp-tour-highlight');
-  hl.style.top=(r.top-pad)+'px'; hl.style.left=(r.left-pad)+'px';
-  hl.style.width=(r.width+pad*2)+'px'; hl.style.height=(r.height+pad*2)+'px';
-  const popup=document.getElementById('cp-tour-popup'), arrow=document.getElementById('cp-tour-arrow');
-  const popupW=popup.offsetWidth||320;
-  const spaceBelow=window.innerHeight-r.bottom;
-  const below=spaceBelow>=200 || spaceBelow>=r.top;
-  const left=Math.max(8, Math.min(r.left, window.innerWidth-popupW-8));
-  popup.style.left=left+'px';
-  if(below){ popup.style.top=(r.bottom+pad+12)+'px'; popup.style.bottom=''; }
-  else{ popup.style.bottom=(window.innerHeight-r.top+pad+12)+'px'; popup.style.top=''; }
-  const aLeft=Math.max(left+14, Math.min(r.left+r.width/2-9, left+popupW-26));
-  arrow.style.left=aLeft+'px';
-  arrow.className=below?'cp-arrow-above':'cp-arrow-below';
-  if(below){ arrow.style.top=(r.bottom+pad)+'px'; arrow.style.bottom=''; }
-  else{ arrow.style.bottom=(window.innerHeight-r.top+pad)+'px'; arrow.style.top=''; }
-}
-function cpTourEnd(){
-  cpTourIndex=-1;
-  ['cp-tour-highlight','cp-tour-arrow','cp-tour-popup'].forEach(id=>{ const el=document.getElementById(id); if(el) el.remove(); });
-  fetch(cpUrl('mark_onboarding_seen.php'), {method:'POST', cache:'no-store'}).catch(()=>{});
-}
-window.addEventListener('resize', ()=>{ if(cpTourIndex>=0) cpTourPosition(); });
-window.addEventListener('scroll', ()=>{ if(cpTourIndex>=0) cpTourPosition(); }, true);
-const cpReplay=document.getElementById('cpReplayTour');
-if(cpReplay) cpReplay.addEventListener('click', e=>{ e.preventDefault(); cpTourStart(); });
-
-if(!<?= $onboardingSeen ? 'true' : 'false' ?> && <?= $tourEnabled ? 'true' : 'false' ?>){
-  setTimeout(cpTourStart, 450);
-}
 </script>
