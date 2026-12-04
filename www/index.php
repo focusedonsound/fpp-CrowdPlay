@@ -83,6 +83,8 @@ if ($cpVersion === '') {
   #cpWrap table.cp-stats th{text-align:left; color:var(--cp-muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; padding:6px 8px; border-bottom:1px solid var(--cp-line)}
   #cpWrap table.cp-stats td{padding:7px 8px; border-bottom:1px solid var(--cp-line)}
   #cpWrap table.cp-stats td.n{text-align:right; font-variant-numeric:tabular-nums; font-weight:600}
+  #cpWrap table.cp-stats th.t{text-align:right}
+  #cpWrap details.cp-ctr{border-top:1px dashed var(--cp-line); margin-top:4px; padding-top:8px}
 
   /* Sticky action bar. */
   #cpWrap .cp-actions{position:sticky; bottom:0; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
@@ -252,12 +254,12 @@ if ($cpVersion === '') {
       </details>
     </div></section>
 
-    <!-- Analytics -->
+    <!-- Counters & analytics -->
     <section class="card mb-3" id="cpCardStats"><div class="card-body">
-      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Analytics</h2>
-      <p class="cp-sub">How many times each control has been pressed &mdash; live counts from the relay.</p>
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Counters &amp; analytics</h2>
+      <p class="cp-sub">How many times each control has actually run on this player, over several time windows &mdash; counted locally so it works online or not. Turn a control's <b>Public counter</b> (in its card above) on to show these numbers on your own site. Denial diagnostics are a licensed extra.</p>
       <div id="cpStats" class="cp-muted">Loading&hellip;</div>
-      <button type="button" class="btn btn-secondary btn-sm mt-3" onclick="cpLoadStats()">Refresh</button>
+      <button type="button" class="btn btn-secondary btn-sm mt-3" onclick="cpLoadCounts()">Refresh</button>
     </div></section>
 
     <div class="cp-actions">
@@ -378,6 +380,30 @@ function cpRow(c = {}) {
       + CP_FLD('', 'Public',
           '<div class="form-check form-switch mb-0"><input class="form-check-input f-pub" type="checkbox" checked><span class="form-check-label small">Visible to visitors</span></div>',
           'If checked, visitors can see and press this control. Uncheck to keep it owner-only / hidden from the widget.')
+      + '<details class="cp-ctr cp-fld-wide">'
+        + '<summary class="cp-flab" style="cursor:pointer">Public counter</summary>'
+        + '<div class="pt-2">'
+          + '<div class="form-check form-switch mb-2"><input class="form-check-input f-ctr-en" type="checkbox"><span class="form-check-label small">Show a public counter for this control</span></div>'
+          + '<label class="form-label small mb-1">Noun <span class="cp-muted fw-normal">&mdash; &ldquo;{n} <b>cups of cocoa delivered</b> this year&rdquo;</span></label>'
+          + '<input type="text" class="form-control form-control-sm f-ctr-noun" maxlength="40" placeholder="cups of cocoa delivered">'
+          + '<div class="small fw-semibold mt-2 mb-1">Windows to show publicly</div>'
+          + '<div class="d-flex flex-wrap gap-2">'
+            + '<label class="cp-sd"><input type="checkbox" class="f-ctr-win" value="today">Today</label>'
+            + '<label class="cp-sd"><input type="checkbox" class="f-ctr-win" value="week">This week</label>'
+            + '<label class="cp-sd"><input type="checkbox" class="f-ctr-win" value="month">This month</label>'
+            + '<label class="cp-sd"><input type="checkbox" class="f-ctr-win" value="year">This year</label>'
+            + '<label class="cp-sd"><input type="checkbox" class="f-ctr-win" value="lastYear">Last year</label>'
+            + '<label class="cp-sd"><input type="checkbox" class="f-ctr-win" value="lifetime">Lifetime</label>'
+          + '</div>'
+          + '<div class="cp-grid2 mt-2">'
+            + '<div><label class="form-label small mb-1">Starting count <span class="cp-muted fw-normal">(optional)</span></label><input type="number" class="form-control form-control-sm f-ctr-seed" min="0" placeholder="0"></div>'
+            + '<div><label class="form-label small mb-1">Counted as of year</label><input type="number" class="form-control form-control-sm f-ctr-seedyear" min="2000" max="2100" placeholder="e.g. 2024"></div>'
+          + '</div>'
+          + '<div class="form-check form-switch mt-2"><input class="form-check-input f-ctr-btn" type="checkbox"><span class="form-check-label small">Also show the count on the trigger button</span></div>'
+          + '<label class="form-label small mb-1 mt-2">Embed this counter on your site</label>'
+          + '<textarea class="form-control cp-embed f-ctr-embed" rows="2" readonly onclick="this.select()"></textarea>'
+        + '</div>'
+      + '</details>'
     + '</div>';
   card.querySelector('.f-label').value = c.label || '';
   card.querySelector('.f-id').value = c.id || '';
@@ -394,6 +420,15 @@ function cpRow(c = {}) {
   card.querySelector('.f-sched').value = (c.schedule && typeof c.schedule==='object') ? JSON.stringify(c.schedule) : '';
   cpSchedRender(card);
   cpSchedWire(card);
+  // Public counter config.
+  const ctr = (c.counter && typeof c.counter==='object') ? c.counter : {};
+  card.querySelector('.f-ctr-en').checked = !!ctr.enabled;
+  card.querySelector('.f-ctr-noun').value = ctr.noun || '';
+  (Array.isArray(ctr.windows) ? ctr.windows : []).forEach(w=>{ const cb=card.querySelector('.f-ctr-win[value="'+w+'"]'); if(cb) cb.checked=true; });
+  card.querySelector('.f-ctr-seed').value = ctr.seed || '';
+  card.querySelector('.f-ctr-seedyear').value = ctr.seedYear || '';
+  card.querySelector('.f-ctr-btn').checked = !!ctr.showOnButton;
+  cpCtrEmbed(card);
   return card;
 }
 function cpAddRow(c){ document.getElementById('cpCmdBody').appendChild(cpRow(c)); }
@@ -522,6 +557,13 @@ function cpCollect(){
     if(schRaw){ try{ const s=JSON.parse(schRaw); if(s&&typeof s==='object') row.schedule=s; }catch(e){} }
     if(type==='preset'){ row.preset=name; row.fppCommand=''; row.args=''; }
     else { row.preset=''; row.fppCommand=name; row.args=v('.f-args').value.trim(); }
+    if(v('.f-ctr-en').checked){
+      const wins=[]; tr.querySelectorAll('.f-ctr-win:checked').forEach(cb=>wins.push(cb.value));
+      row.counter={ enabled:true, noun:v('.f-ctr-noun').value.trim(), windows:wins,
+        showOnButton:v('.f-ctr-btn').checked,
+        seed:parseInt(v('.f-ctr-seed').value||'0',10)||0,
+        seedYear:parseInt(v('.f-ctr-seedyear').value||'0',10)||0 };
+    }
     rows.push(row);
   });
   return rows;
@@ -653,7 +695,23 @@ function cpEmbedCode(){
 function cpUpdateEmbed(){
   document.getElementById('cpEmbed').value = cpEmbedPerCommand();
   const a=document.getElementById('cpEmbedAll'); if(a) a.value = cpEmbedCode();
+  cpUpdateCounterEmbeds();
 }
+// Per-control public-counter embed snippet (<iframe src=…/counter?…>). One per
+// counter-enabled control, built from the live relay + show + id + chosen windows.
+function cpCtrEmbed(card){
+  const ta=card.querySelector('.f-ctr-embed'); if(!ta) return;
+  const en=card.querySelector('.f-ctr-en').checked;
+  if(!en){ ta.value='(enable the counter above, then Save)'; return; }
+  const relay=cpEmbedBase(), show=document.getElementById('showId').value.trim();
+  const idv=card.querySelector('.f-id').value.trim()
+    || card.querySelector('.f-label').value.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  if(!relay || !show || !idv){ ta.value='(set a Show name and a label, then Save)'; return; }
+  const wins=[]; card.querySelectorAll('.f-ctr-win:checked').forEach(cb=>wins.push(cb.value));
+  const q=wins.length?('&windows='+encodeURIComponent(wins.join(','))):'';
+  ta.value='<iframe src="'+relay+'/counter?show='+encodeURIComponent(show)+'&cmd='+encodeURIComponent(idv)+q+'"\n        width="320" height="60" style="border:0"></iframe>';
+}
+function cpUpdateCounterEmbeds(){ document.querySelectorAll('#cpCmdBody .cp-cmd').forEach(cpCtrEmbed); }
 function cpCopyEmbed(which){
   const t=document.getElementById(which||'cpEmbed'); t.select();
   navigator.clipboard ? navigator.clipboard.writeText(t.value).then(()=>msg('Embed code copied ✓')) : document.execCommand('copy');
@@ -702,26 +760,36 @@ async function cpLoadPresets(){
 }
 
 function cpEsc(s){ const d=document.createElement('div'); d.textContent=(s==null?'':s); return d.innerHTML; }
-async function cpLoadStats(){
+async function cpLoadCounts(){
   const el=document.getElementById('cpStats'); el.textContent='Loading…';
   try{
-    const r=await fetch(cpUrl('stats.php'),{cache:'no-store'});
+    const r=await fetch(cpUrl('counts.php'),{cache:'no-store'});
     const d=await r.json();
-    if(d.error){
-      el.textContent = d.error==='not-configured' ? 'Save your show first, then presses will show up here.'
-        : (d.error==='relay-unreachable' ? 'Relay not reachable from this player.' : 'Could not load analytics.');
-      return;
-    }
-    const cap = d.hourlyCap ? (d.lastHourTotal+' / '+d.hourlyCap+' this hour') : (d.lastHourTotal+' this hour (uncapped)');
-    let html='<div class="mb-2"><b class="text-capitalize">'+cpEsc(d.tier||'free')+'</b> tier &middot; '+cap+'</div>';
-    if(!d.commands || !d.commands.length){ html+='<div class="cp-muted">No presses yet.</div>'; }
-    else{
-      html+='<table class="cp-stats"><thead><tr><th>Control</th><th style="text-align:right">Total</th><th style="text-align:right">Last hour</th></tr></thead><tbody>';
-      d.commands.forEach(c=>{ html+='<tr><td>'+cpEsc(c.label)+'</td><td class="n">'+(c.total|0)+'</td><td class="n">'+(c.lastHour|0)+'</td></tr>'; });
-      html+='</tbody></table>';
+    const cmds=(d&&d.commands)||[];
+    if(!cmds.length){ el.innerHTML='<div class="cp-muted">Add a control and run it — its counts will show up here.</div>'; return; }
+    let html='<div class="cp-tablewrap" style="overflow-x:auto"><table class="cp-stats"><thead><tr>'
+      +'<th>Control</th><th class="t">Today</th><th class="t">This week</th><th class="t">This month</th><th class="t">This year</th><th class="t">Last year</th><th class="t">Lifetime</th>'
+      +'</tr></thead><tbody>';
+    cmds.forEach(c=>{ const w=c.windows||{};
+      const pub = c.enabled ? ' <span class="badge text-bg-success" style="font-size:.6em;vertical-align:middle">public</span>' : '';
+      html+='<tr><td>'+cpEsc(c.label)+pub+'</td>'
+        +'<td class="n">'+(w.today|0)+'</td><td class="n">'+(w.week|0)+'</td><td class="n">'+(w.month|0)+'</td>'
+        +'<td class="n">'+(w.year|0)+'</td><td class="n">'+(w.lastYear|0)+'</td><td class="n">'+(w.lifetime|0)+'</td></tr>'; });
+    html+='</tbody></table></div>';
+    // Denial breakdown + reconciliation (licensed; relay returns detailed:false on free).
+    const relay=d.relay;
+    if(relay && relay.detailed){
+      const den=relay.denials||{}; const ids=Object.keys(den);
+      html+='<div class="fw-semibold small mt-3 mb-1">Denied presses (last 30 days, from relay)</div>';
+      if(!ids.length){ html+='<div class="cp-muted small">No denials recorded.</div>'; }
+      else{ html+='<ul class="small mb-0 ps-3">'; ids.forEach(id=>{ const byr=den[id]||{};
+        const parts=Object.keys(byr).map(k=>cpEsc(k)+': '+(byr[k]|0)).join(', ');
+        html+='<li><b>'+cpEsc(id)+'</b> — '+parts+'</li>'; }); html+='</ul>'; }
+    } else {
+      html+='<div class="cp-muted small mt-3">Denial breakdown &amp; relay reconciliation are part of detailed analytics — add a license key, Save, then Start.</div>';
     }
     el.innerHTML=html;
-  }catch(e){ el.textContent='Could not load analytics.'; }
+  }catch(e){ el.textContent='Could not load counts.'; }
 }
 
 (EXISTING.length ? EXISTING : [{}]).forEach(cpAddRow);
@@ -741,7 +809,7 @@ try{
 cpLoadFppCommands();
 cpLoadPresets();
 cpUpdateEmbed();
-cpLoadStats();
+cpLoadCounts();
 cpRefreshStatus();
 // Relay URL is fixed (hosted for everyone) - only the show name affects the embed.
 document.getElementById('showId').addEventListener('input', ()=>{ cpUpdateEmbed(); cpRefreshStatus(); });

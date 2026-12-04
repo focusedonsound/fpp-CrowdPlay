@@ -69,7 +69,7 @@ It's built by a Christmas lighting enthusiast, for Christmas lighting enthusiast
 | 🧩 Embed Anywhere | Self-contained `<iframe>` widget — your site, Remote Falcon, any page |
 | 🔒 Zero Inbound Ports | Player polls **outbound** only — never exposed to the internet |
 | ✅ Allowlist-Only | The relay can only run commands you explicitly configured — never arbitrary ones |
-| 🎚️ Per-Command Modes | **Overlay** (layer on top, show untouched) or **Interrupt** (take over) |
+| 🎚️ Overlay Triggers | Each control layers its effect on top of the running show without interrupting it |
 | 🕹️ One Button Per Control | Each exposed command is independently embeddable |
 | ⏱️ Smart Rate Limiting | Per-command cooldowns, per-IP burst limits, hourly caps, duplicate suppression |
 | 🔗 Shared Cooldown Groups | Props that share a machine (fog/bubbles) lock together; every viewer sees the live countdown |
@@ -78,9 +78,9 @@ It's built by a Christmas lighting enthusiast, for Christmas lighting enthusiast
 | 🎨 Themed Widget | Custom button colors, headline, and badge removal (licensed) |
 | 🖼️ Custom Button Images | Upload a PNG / JPG / WEBP / GIF / **SVG** per control (licensed) |
 | 🗓️ Per-Control Scheduling | Limit a control to specific days & hours in your show's time zone (licensed) |
-| 📊 Per-Show Analytics | See which controls get pressed, and how often |
+| 🧮 Public Counters | Per-control year-over-year tallies ("234 cups of cocoa in 2025") you embed on your own site |
+| 📊 Detailed Analytics | Per-control counts over Today/Week/Month/Year windows, plus denial diagnostics (licensed) |
 | 🚀 Zero-Setup Hosting | Auto-generated Show ID + private key — a fresh install just works |
-| 🧭 Guided Onboarding | Built-in walkthrough tour right on the settings page |
 
 ---
 
@@ -196,12 +196,12 @@ Everything lives on the plugin's settings page:
 - **Your show** — show name, optional license key (hosted relay is pre-filled for you).
 - **Commands** — the allowlist editor. Each control is its own **card** (hover any field label for inline help). For each control you expose, set:
   - a **label** (what the visitor sees),
-  - a **Command Preset** *or* an FPP **Command** + args,
-  - an **execution mode** (overlay / interrupt),
+  - a **Command Preset** *or* an FPP **Command** + args (it runs as an overlay on top of the show),
   - a **group/lane**, **cooldown**, **duration**, and whether it's **public-safe** (shown to visitors),
+  - an optional **Public counter** (a noun like "cups of cocoa delivered", which windows to show, a starting count, and a copy-paste embed),
   - *(licensed)* an optional **button image** and a **⏰ schedule** (days/hours).
-- **Show time zone** — used for the per-control schedule windows (defaults to your detected zone).
-- **Location gate**, **Bot protection**, **Widget appearance**, and **Analytics** — see below.
+- **Show time zone** — used for the per-control schedule and counter windows (defaults to your detected zone).
+- **Location gate**, **Bot protection**, **Widget appearance**, and **Counters & analytics** — see below.
 
 Hit **Save** and your settings apply to the relay instantly — no Stop/Start needed.
 
@@ -281,7 +281,8 @@ An **optional** license key, validated at the relay, raises those limits and unl
 | Custom button images (PNG/JPG/WEBP/GIF/SVG) | — | ✅ |
 | Per-control scheduling (days/hours) | — | ✅ |
 | "Powered by CrowdPlay" badge | shown | removable |
-| Per-show analytics | — | ✅ |
+| Public counters + embeddable counter widget | ✅ | ✅ |
+| Detailed analytics (all windows, denial breakdown, reconciliation) | — | ✅ |
 
 Everything about obtaining a license lives **off the plugin** — the plugin itself carries no pricing, promotion, or payment links, per FPP's plugin guidelines. See the project website for details.
 
@@ -317,6 +318,13 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
         "days": [5, 6, 0],                         //   0=Sun..6=Sat; omit/empty = any day
         "start": "18:00",                          //   "HH:MM" local to showTz; start>end = overnight
         "end": "21:00"
+      },
+      "counter": {                                 // optional public counter (free)
+        "enabled": true,
+        "noun": "cups of cocoa delivered",         //   rendered as "{n} {noun} {window}"
+        "windows": ["year", "lastYear", "lifetime"],//   which windows to expose publicly
+        "showOnButton": false,                     //   also caption the trigger button
+        "seed": 0, "seedYear": 2024                //   optional starting offset
       }
     }
   ],
@@ -326,11 +334,12 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
     "radiusM": 300, "toleranceM": 50,
     "onDenied": "strict"
   },
-  "widget": { "buttonColor": "", "textColor": "", "headline": "" },  // licensed themed widget
-  "ui": { "onboardingSeen": false, "onboardingTourEnabled": true },  // settings-page UI state
+  "widget": { "buttonColor": "", "textColor": "", "headline": "", "hideBadge": false },  // licensed themed widget + badge removal
   "turnstileRequired": false
 }
 ```
+
+A sibling file `plugindata/fpp-CrowdPlay/counts.json` holds the owner-authoritative public-counter numbers (per-control daily buckets kept ~70 days, plus per-year totals kept forever). It is written locally on every command execution and mirrored to the relay so the public counter matches your own number — it works whether or not the player is online.
 
 ---
 

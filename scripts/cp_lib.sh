@@ -17,6 +17,14 @@ CP_LOG_FILE="${CP_MEDIA_DIR}/logs/plugin-fpp-CrowdPlay.log"
 # tree) and is removed at Stop (cp_cmd_stop.sh) and uninstall (fpp_uninstall.sh).
 CP_KEY_HDR="${CP_STATE_DIR}/showkey.hdr"
 
+# Local public-counter store (the owner-authoritative "deliveries actually run"
+# numbers). Lives in plugindata beside crowdplay.json so it persists across
+# plugin upgrades and is readable/writable online or not. Daily buckets are kept
+# ~70 days (enough for today/week/month); per-year rollups are kept forever and
+# power year / last-year / lifetime.
+CP_COUNTS_FILE="${CP_CFG_DIR}/counts.json"
+CP_COUNTS_LOCK="${CP_STATE_DIR}/counts.lock"
+
 # Directory this library lives in (= the plugin's scripts/ dir).
 CP_SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -170,7 +178,8 @@ cp_relay_register() {
               durationSec: .durationSec,
               publicSafe: .publicSafe,
               image: .image,
-              schedule: (.schedule // null)
+              schedule: (.schedule // null),
+              counter: (.counter // null)
           } ]}' \
         "$CP_CFG_FILE" 2>"${jqerr:-/dev/null}")"
     if [[ -z "$payload" ]]; then
@@ -200,6 +209,64 @@ cp_relay_register() {
         *'"ok":true'*|*'"ok": true'*) return 0 ;;
         *) cp_log "register: relay rejected the config"; return 1 ;;
     esac
+}
+
+# --- Public counters (plugin-authoritative local store) ---------------------
+cp_showtz() { cp_cfg '.showTz'; }
+# Today's date / current year in the show timezone (falls back to the system tz).
+cp_count_day()  { local tz; tz="$(cp_showtz)"; if [[ -n "$tz" ]]; then TZ="$tz" date +%F 2>/dev/null || date +%F; else date +%F; fi; }
+cp_count_year() { local tz; tz="$(cp_showtz)"; if [[ -n "$tz" ]]; then TZ="$tz" date +%Y 2>/dev/null || date +%Y; else date +%Y; fi; }
+# Oldest daily bucket to keep (~70 days ago). Yearly rollups are never pruned.
+cp_count_cutoff() {
+    local tz; tz="$(cp_showtz)"
+    if [[ -n "$tz" ]]; then TZ="$tz" date -d '70 days ago' +%F 2>/dev/null || date -d '70 days ago' +%F 2>/dev/null || date +%F
+    else date -d '70 days ago' +%F 2>/dev/null || date +%F; fi
+}
+
+# Record one successful command execution: bump today's daily bucket AND the
+# per-year rollup, then prune daily buckets older than the cutoff. Serialised
+# with flock so concurrent cp_exec workers can't clobber the file.
+cp_count_increment() {
+    local id="$1" day year cutoff tmp cur
+    [[ -n "$id" ]] || return 0
+    cp_ensure_dirs
+    day="$(cp_count_day)"; year="$(cp_count_year)"; cutoff="$(cp_count_cutoff)"
+    (
+        flock -w 5 9 || exit 0
+        cur="$([[ -f "$CP_COUNTS_FILE" ]] && cat "$CP_COUNTS_FILE" 2>/dev/null)"
+        [[ -n "$cur" ]] || cur='{"version":1,"daily":{},"yearly":{}}'
+        tmp="$(mktemp "${CP_COUNTS_FILE}.XXXXXX" 2>/dev/null)" || exit 0
+        # Explicit {key: val} assignments only - jq 1.6 (FPP) rejects {field}.
+        if printf '%s' "$cur" | jq -c --arg id "$id" --arg day "$day" --arg year "$year" --arg cutoff "$cutoff" '
+              .version = 1
+              | .daily  = (.daily  // {})
+              | .yearly = (.yearly // {})
+              | .daily[$id]  = ((.daily[$id]  // {}) | .[$day]  = ((.[$day]  // 0) + 1))
+              | .yearly[$id] = ((.yearly[$id] // {}) | .[$year] = ((.[$year] // 0) + 1))
+              | .daily[$id]  = (.daily[$id] | with_entries(select(.key >= $cutoff)))
+              | .lastExecTs  = (now | floor)' > "$tmp" 2>/dev/null; then
+            chmod 600 "$tmp" 2>/dev/null
+            mv -f "$tmp" "$CP_COUNTS_FILE" 2>/dev/null || rm -f "$tmp"
+        else
+            rm -f "$tmp"
+        fi
+    ) 9>"$CP_COUNTS_LOCK"
+}
+
+# Push the local rollups to the relay so the PUBLIC counter matches the owner's
+# number exactly. Plugin-authoritative: the relay replaces its stored values.
+# Best-effort - a relay hiccup never affects the local count.
+cp_count_push() {
+    local relay show skey payload hdr
+    relay="$(cp_relay)"; show="$(cp_show)"; skey="$(cp_showkey)"
+    [[ -n "$relay" && -n "$show" ]] || return 0
+    [[ -f "$CP_COUNTS_FILE" ]] || return 0
+    payload="$(jq -c --arg show "$show" '{show:$show, daily:(.daily // {}), yearly:(.yearly // {})}' "$CP_COUNTS_FILE" 2>/dev/null)"
+    [[ -n "$payload" ]] || return 0
+    hdr="$(cp_keyfile "$skey")"
+    curl -sS --max-time 15 -X POST "${relay}/api/counts" \
+        -H 'Content-Type: application/json' -H @"$hdr" \
+        -d "$payload" >/dev/null 2>&1 || true
 }
 
 # Report a finished command so the relay releases its resource lane.

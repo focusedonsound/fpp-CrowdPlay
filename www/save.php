@@ -125,6 +125,26 @@ $cpSchedule = function ($s) {
   return $out ?: null;
 };
 
+// Sanitize one per-control public-counter config. Returns null when the counter
+// is off (so nothing is stored). Counters are a free feature; the relay re-checks.
+$cpCounter = function ($c) {
+  if (!is_array($c) || empty($c['enabled'])) return null;
+  $WINS = ['today', 'week', 'month', 'year', 'lastYear', 'lifetime'];
+  $noun = isset($c['noun']) ? substr(trim(str_replace(['<', '>'], '', (string)$c['noun'])), 0, 40) : '';
+  $windows = [];
+  if (isset($c['windows']) && is_array($c['windows'])) {
+    foreach ($c['windows'] as $w) if (in_array($w, $WINS, true) && !in_array($w, $windows, true)) $windows[] = $w;
+  }
+  if (!$windows) $windows = ['lifetime'];
+  $out = ['enabled' => true, 'noun' => $noun !== '' ? $noun : 'pressed',
+          'windows' => $windows, 'showOnButton' => !empty($c['showOnButton'])];
+  $seed = isset($c['seed']) ? (int)$c['seed'] : 0;
+  if ($seed > 0) $out['seed'] = min($seed, 1000000000000);
+  $sy = isset($c['seedYear']) ? (int)$c['seedYear'] : 0;
+  if ($sy >= 2000 && $sy <= 2100) $out['seedYear'] = $sy;
+  return $out;
+};
+
 // ---- Widget appearance (premium; relay ignores it on the free tier) ----
 // Validate here too so the stored config stays clean even before the relay
 // sees it: colors must be hex, headline is short and strip-tagged.
@@ -193,6 +213,8 @@ if (isset($_POST['commandsJson'])) {
 
     // Per-control schedule (premium; relay enforces the gate + premium check).
     $schedule = $cpSchedule($c['schedule'] ?? null);
+    // Per-control public counter (free feature; relay re-validates).
+    $counter = $cpCounter($c['counter'] ?? null);
 
     $row = [
       "id"          => $id,
@@ -208,6 +230,7 @@ if (isset($_POST['commandsJson'])) {
       "image"       => $image,
     ];
     if ($schedule !== null) $row["schedule"] = $schedule;
+    if ($counter !== null)  $row["counter"]  = $counter;
     $clean[] = $row;
   }
   $cfg['commands'] = $clean;

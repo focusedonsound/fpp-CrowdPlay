@@ -59,6 +59,11 @@ if [[ $RC -ne 0 ]]; then
 fi
 cp_log "exec: id='$CMD_ID' cmd='$FPP_COMMAND' -> ${RESP:-ok}"
 
+# Count this delivery locally (owner-authoritative) and mirror the rollups to the
+# relay so the public counter matches. Best-effort; never blocks the command.
+cp_count_increment "$CMD_ID"
+cp_count_push
+
 # Hold the resource lane for the command's declared duration, then release it.
 # (cp_exec.sh is already run as a background job per command by cp_poll.sh, so
 # sleeping here only blocks this one command's worker.)
