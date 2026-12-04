@@ -11,7 +11,7 @@ if ($relayUrl === '') $relayUrl = 'https://crowdplay-relay.nscilingo.workers.dev
 $showId     = $cfg['showId']     ?? '';
 $licenseKey = $cfg['licenseKey'] ?? '';
 $fppApi     = $cfg['fppApi']     ?? 'http://127.0.0.1/api/command';
-$holdSec    = $cfg['poll']['holdSec'] ?? 25;
+$intervalSec = $cfg['poll']['intervalSec'] ?? 3;
 $loc        = $cfg['location'] ?? [];
 $widget     = $cfg['widget']   ?? [];
 $hideBadge  = !empty($widget['hideBadge']);
@@ -150,8 +150,8 @@ if ($cpVersion === '') {
         <div class="cp-grid2 mt-2">
           <div><label class="form-label fw-semibold small mb-1" for="fppApi">Local FPP command API</label>
             <input type="text" class="form-control" id="fppApi" name="fppApi" value="<?= $h($fppApi) ?>"></div>
-          <div><label class="form-label fw-semibold small mb-1" for="holdSec">Poll hold seconds (1&ndash;300)</label>
-            <input type="number" class="form-control" id="holdSec" name="holdSec" min="1" max="300" value="<?= $h($holdSec) ?>"></div>
+          <div><label class="form-label fw-semibold small mb-1" for="intervalSec">Poll interval seconds (1&ndash;30)</label>
+            <input type="number" class="form-control" id="intervalSec" name="intervalSec" min="1" max="30" value="<?= $h($intervalSec) ?>"></div>
         </div>
       </details>
     </div></section>

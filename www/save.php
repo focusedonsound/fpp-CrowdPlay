@@ -33,7 +33,7 @@ function cpDefaultConfig() {
     "showKey" => "",
     "licenseKey" => "",
     "fppApi" => "http://127.0.0.1/api/command",
-    "poll" => ["mode" => "longpoll", "holdSec" => 25],
+    "poll" => ["mode" => "shortpoll", "intervalSec" => 3],
     "commands" => [],
     "location" => ["enabled" => false, "lat" => null, "lon" => null,
                    "radiusM" => 300, "toleranceM" => 50, "onDenied" => "strict"],
@@ -70,9 +70,11 @@ if (isset($_POST['showId']))     $cfg['showId']     = cpClean(trim($_POST['showI
 if (isset($_POST['licenseKey'])) $cfg['licenseKey'] = cpClean(trim($_POST['licenseKey']));
 if (isset($_POST['fppApi']) && trim($_POST['fppApi']) !== '')
   $cfg['fppApi'] = cpClean(trim($_POST['fppApi']));
-if (isset($_POST['holdSec'])) {
-  $h = (int)$_POST['holdSec'];
-  $cfg['poll']['holdSec'] = ($h >= 1 && $h <= 300) ? $h : 25;
+if (isset($_POST['intervalSec'])) {
+  $iv = (int)$_POST['intervalSec'];
+  $cfg['poll']['intervalSec'] = ($iv >= 1 && $iv <= 30) ? $iv : 3;
+  $cfg['poll']['mode'] = "shortpoll";
+  unset($cfg['poll']['holdSec']);   // legacy long-poll field no longer used
 }
 
 // ---- Location gate ----

@@ -300,7 +300,7 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
   "licenseKey": "",                               // blank = Free tier
   "upgradeUrl": "",                               // optional "Details" link shown next to the license field
   "fppApi": "http://127.0.0.1/api/command",
-  "poll": { "mode": "longpoll", "holdSec": 25 },
+  "poll": { "mode": "shortpoll", "intervalSec": 3 },  // seconds between outbound polls
   "showTz": "America/New_York",                    // time zone for per-control schedules
   "commands": [
     {

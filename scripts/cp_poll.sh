@@ -30,7 +30,9 @@ echo $$ > "$CP_PID_FILE"
 RELAY_URL="$(cp_relay)"
 SHOW_ID="$(cp_cfg '.showId')"
 SHOW_KEY="$(cp_cfg '.showKey')"
-HOLD_SEC="$(cp_cfg '.poll.holdSec' '25')"
+INTERVAL_SEC="$(cp_cfg '.poll.intervalSec' '3')"
+[[ "$INTERVAL_SEC" =~ ^[0-9]+$ && "$INTERVAL_SEC" -ge 1 ]] || INTERVAL_SEC=3
+POLL_TIMEOUT=15           # network ceiling; the relay answers immediately (short-poll)
 MAXW="$(cp_cfg '.poll.maxWorkers' '8')"
 [[ "$MAXW" =~ ^[0-9]+$ && "$MAXW" -ge 1 ]] || MAXW=8
 
@@ -42,29 +44,41 @@ fi
 
 RUNNING=1
 CURL_PID=""
+SLEEP_PID=""
 declare -A CP_LAST=()     # command id -> epoch of last local dispatch (cooldown)
 WORKER_PIDS=()            # live cp_exec.sh child pids (concurrency cap)
 
-# Stop at once: drop out of the loop and abort the in-flight poll. The shutdown
-# section below ends any running workers.
-cp_shutdown() { RUNNING=0; [[ -n "$CURL_PID" ]] && kill "$CURL_PID" 2>/dev/null || true; }
+# Stop at once: drop out of the loop and abort whatever we're blocked on - the
+# in-flight poll or the inter-poll nap. The shutdown section below ends workers.
+cp_shutdown() {
+    RUNNING=0
+    [[ -n "$CURL_PID" ]]  && kill "$CURL_PID"  2>/dev/null
+    [[ -n "$SLEEP_PID" ]] && kill "$SLEEP_PID" 2>/dev/null
+    true
+}
 trap cp_shutdown TERM INT
 
-cp_log "poll: starting (relay=$RELAY_URL show=$SHOW_ID hold=${HOLD_SEC}s maxWorkers=$MAXW pid=$$)"
+# Interruptible sleep: a Stop (SIGTERM) aborts it immediately instead of
+# blocking for the full duration.
+cp_nap() { sleep "$1" & SLEEP_PID=$!; wait "$SLEEP_PID" 2>/dev/null; SLEEP_PID=""; }
+
+cp_log "poll: starting (relay=$RELAY_URL show=$SHOW_ID interval=${INTERVAL_SEC}s maxWorkers=$MAXW pid=$$)"
 cp_relay_register || cp_log "poll: initial register failed (will still poll)"
 BACKOFF=1
 CP_HDR="$(cp_keyfile "$SHOW_KEY")"
 
 while [[ $RUNNING -eq 1 ]]; do
-    # Interruptible long-poll: run curl in the background and wait on it, so a
-    # Stop (SIGTERM) aborts the request immediately instead of blocking for up to
-    # --max-time. Nothing is dispatched once a Stop has been seen.
+    # Interruptible short-poll: ask the relay to answer immediately (hold=0) so
+    # its Durable Object can go idle between polls (idle DOs aren't billed for
+    # duration). curl runs in the background and we wait on it, so a Stop aborts
+    # the request at once; nothing is dispatched once a Stop has been seen.
     : > "$CP_RESP_TMP" 2>/dev/null || true
-    curl -sS --max-time "$((HOLD_SEC + 10))" \
+    curl -sS --max-time "$POLL_TIMEOUT" -G \
          -H "X-CrowdPlay-Show: ${SHOW_ID}" \
          -H @"$CP_HDR" \
          -o "$CP_RESP_TMP" \
-         "${RELAY_URL%/}/api/poll?show=${SHOW_ID}&hold=${HOLD_SEC}" 2>/dev/null &
+         --data-urlencode "show=${SHOW_ID}" --data "hold=0" \
+         "${RELAY_URL%/}/api/poll" 2>/dev/null &
     CURL_PID=$!
     wait "$CURL_PID" 2>/dev/null
     CURL_PID=""
@@ -75,12 +89,12 @@ while [[ $RUNNING -eq 1 ]]; do
     case "$RESP" in
         *show-taken*)
             cp_log "poll: Show ID '${SHOW_ID}' is owned by another player - check the Show name in CrowdPlay settings. Backing off."
-            sleep 30; continue ;;
+            cp_nap 30; continue ;;
     esac
 
     if [[ -z "$RESP" ]]; then
-        # timeout / transient - re-poll with capped backoff
-        sleep "$BACKOFF"
+        # no response (network/timeout) - re-poll with capped backoff
+        cp_nap "$BACKOFF"
         BACKOFF=$(( BACKOFF < 30 ? BACKOFF * 2 : 30 ))
         continue
     fi
@@ -113,6 +127,10 @@ while [[ $RUNNING -eq 1 ]]; do
         WORKER_PIDS+=("$!")
         CP_LAST[$CMD_ID]="$now"
     done < <(jq -r '.[]? // empty' <<<"$RESP" 2>/dev/null)
+
+    # Pace the next poll so the relay's Durable Object idles (and stops billing
+    # duration) in between. Interruptible, so a Stop during the nap is immediate.
+    [[ $RUNNING -eq 1 ]] && cp_nap "$INTERVAL_SEC"
 done
 
 # Shutdown: end any in-flight workers, drop the key header, release pid + lock.
