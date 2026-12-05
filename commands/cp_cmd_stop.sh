@@ -10,4 +10,6 @@ source "${HERE}/cp_lib.sh"
 
 cp_ensure_dirs
 rm -f "$CP_ENABLED_FILE"
-cp_stop_daemon
+# async: return immediately so fppd's main loop is never held; a detached
+# watchdog does the wait + KILL fallback (see cp_stop_daemon).
+cp_stop_daemon async

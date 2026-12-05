@@ -97,23 +97,46 @@ cp_start_daemon() {
     return 0
 }
 
-# cp_stop_daemon -> stop the poll loop and its workers at once
+# cp_stop_daemon [async] -> stop the poll loop and its workers.
+#
+# The daemon's whole process group (negative pid) is signalled UNCONDITIONALLY,
+# so workers that outlived a crashed loop are stopped too (they keep the dead
+# leader's pgid). With "async", the TERM is sent now and the wait + KILL-9
+# fallback run in a detached process, so the caller returns immediately -- the
+# CrowdPlay - Stop command must never hold fppd's main loop. preStop and
+# uninstall omit "async" and wait inline (a brief wait there is fine).
 cp_stop_daemon() {
-    local pid i
-    if [[ -f "$CP_PID_FILE" ]]; then
-        pid="$(cat "$CP_PID_FILE" 2>/dev/null)"
-        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-            # Negative pid signals the daemon's whole process group (daemon + workers).
-            kill -TERM "-${pid}" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-            for i in 1 2 3 4 5 6; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-            if kill -0 "$pid" 2>/dev/null; then
-                kill -KILL "-${pid}" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
-            fi
-            cp_log "stop: signalled poll daemon group pid=$pid"
-        fi
-        rm -f "$CP_PID_FILE"
-    else
+    local mode="${1:-}" pid i
+    if [[ ! -f "$CP_PID_FILE" ]]; then
         cp_log "stop: no poll daemon running"
+        cp_keyfile_cleanup
+        return 0
+    fi
+    pid="$(cat "$CP_PID_FILE" 2>/dev/null)"
+    rm -f "$CP_PID_FILE"
+    if [[ ! "$pid" =~ ^[0-9]+$ ]]; then
+        cp_keyfile_cleanup
+        return 0
+    fi
+    # Ask the whole group to stop now (unconditional: catches orphaned workers
+    # even if the loop leader has already died).
+    kill -TERM "-${pid}" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    cp_log "stop: signalled poll daemon group pid=$pid"
+    if [[ "$mode" == "async" ]]; then
+        # Detached watchdog: wait for exit, then KILL -9 the group if it lingers.
+        # setsid + redirected fds fully detach it so the command returns at once
+        # and fppd's main loop is never held.
+        setsid bash -c '
+            p="$1"
+            for i in 1 2 3 4 5 6; do kill -0 "$p" 2>/dev/null || exit 0; sleep 0.5; done
+            kill -KILL "-${p}" 2>/dev/null || kill -KILL "$p" 2>/dev/null || true
+        ' _ "$pid" </dev/null >/dev/null 2>&1 &
+    else
+        # Inline wait + KILL fallback (preStop / uninstall).
+        for i in 1 2 3 4 5 6; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -KILL "-${pid}" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+        fi
     fi
     cp_keyfile_cleanup
 }
@@ -257,11 +280,21 @@ cp_count_increment() {
 # number exactly. Plugin-authoritative: the relay replaces its stored values.
 # Best-effort - a relay hiccup never affects the local count.
 cp_count_push() {
-    local relay show skey payload hdr
+    local relay show skey payload hdr enabled
     relay="$(cp_relay)"; show="$(cp_show)"; skey="$(cp_showkey)"
     [[ -n "$relay" && -n "$show" ]] || return 0
     [[ -f "$CP_COUNTS_FILE" ]] || return 0
-    payload="$(jq -c --arg show "$show" '{show:$show, daily:(.daily // {}), yearly:(.yearly // {})}' "$CP_COUNTS_FILE" 2>/dev/null)"
+    # Counts leave the player ONLY for controls whose public counter is enabled;
+    # if none is, nothing is sent (matches the privacy block). Local counting in
+    # counts.json is unaffected -- it stays on the player for the owner dashboard.
+    enabled="$(jq -c '[.commands[]? | select(.counter.enabled == true) | .id]' "$CP_CFG_FILE" 2>/dev/null)"
+    [[ -n "$enabled" && "$enabled" != "[]" ]] || return 0
+    payload="$(jq -c --arg show "$show" --argjson ids "$enabled" '
+        ($ids) as $k
+        | { show: $show,
+            daily:  ((.daily  // {}) | with_entries(select(.key as $x | $k | index($x)))),
+            yearly: ((.yearly // {}) | with_entries(select(.key as $x | $k | index($x)))) }' \
+        "$CP_COUNTS_FILE" 2>/dev/null)"
     [[ -n "$payload" ]] || return 0
     hdr="$(cp_keyfile "$skey")"
     curl -sS --max-time 15 -X POST "${relay}/api/counts" \
