@@ -192,6 +192,7 @@ cp_relay_register() {
                         else { enabled: false } end ),
           turnstileRequired: (.turnstileRequired // false),
           viewerLimits: (.viewerLimits // null),
+          messages: (.messages // null),
           style: (.widget // null),
           tz: (.showTz // null),
           commands: [ .commands[]? | {

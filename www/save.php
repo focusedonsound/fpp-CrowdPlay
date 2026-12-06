@@ -39,6 +39,8 @@ function cpDefaultConfig() {
                    "radiusM" => 300, "toleranceM" => 50, "onDenied" => "strict"],
     "turnstileRequired" => false,
     "viewerLimits" => ["cooldownSec" => 90, "hourlyCap" => 15],
+    "messages" => ["success" => "", "cooldown" => "", "viewerCooldown" => "",
+                   "viewerCap" => "", "alreadyQueued" => "", "outsideHours" => ""],
     "showTz" => "",
     "widget" => ["buttonColor" => "", "textColor" => "", "headline" => "", "hideBadge" => false],
     "ui" => ["onboardingSeen" => false, "onboardingTourEnabled" => true],
@@ -97,6 +99,16 @@ $cfg['viewerLimits'] = [
   "cooldownSec" => max(0, min(86400, $vlCd)),
   "hourlyCap"   => max(0, min(100000, $vlCap)),
 ];
+
+// ---- Custom viewer-facing messages (licensed; relay applies only on a licensed
+// show). Empty string = use the built-in default for that message. Plain text
+// only; {s}/{n}/{when} placeholders are preserved for the widget to fill. ----
+$cfg['messages'] = [];
+foreach (["success", "cooldown", "viewerCooldown", "viewerCap", "alreadyQueued", "outsideHours"] as $mk) {
+  $mv = isset($_POST["msg_$mk"]) ? (string)$_POST["msg_$mk"] : "";
+  $mv = trim(preg_replace('/\s+/', ' ', strip_tags($mv)));
+  $cfg['messages'][$mk] = mb_substr($mv, 0, 200);
+}
 
 // ---- Show time zone (for per-control schedules; premium) ----
 // Stored as an IANA name (e.g. "America/New_York"). Accept only a plausible

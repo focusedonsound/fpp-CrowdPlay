@@ -23,6 +23,8 @@ $showTz     = $cfg['showTz']    ?? '';
 $vl         = $cfg['viewerLimits'] ?? [];
 $vlCooldown = $vl['cooldownSec'] ?? 90;
 $vlCap      = $vl['hourlyCap']   ?? 15;
+// Custom viewer-facing messages (licensed). Blank = use the built-in default.
+$msgs       = $cfg['messages'] ?? [];
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
 $configured = ($relayUrl !== '' && $showId !== '');
 // Optional, operator-set link to off-plugin license-key info. Blank by default:
@@ -256,6 +258,25 @@ if ($cpVersion === '') {
         <label class="form-check-label fw-semibold" for="wgHideBadge">Hide the &ldquo;Powered by CrowdPlay&rdquo; badge <span class="badge text-bg-light border ms-1">licensed</span></label>
       </div>
       <p class="cp-sub mt-1 mb-0">Off by default &mdash; the small badge appears on every widget. Turning it off needs a license key; the relay keeps the badge on free shows.</p>
+    </div></section>
+
+    <!-- Custom messages (licensed) -->
+    <section class="card mb-3" id="cpCardMsgs"><div class="card-body">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Custom messages <span class="badge text-bg-light border ms-1">licensed</span></h2>
+      <p class="cp-sub">Put the little messages visitors see in your own voice. Leave a field blank to use the default shown in it. Applied on licensed shows &mdash; without a license key the widget uses the defaults. <strong>Save</strong> to apply.</p>
+      <p class="cp-sub mb-2">Placeholders you can use: <code>{s}</code> = seconds left (cooldown messages), <code>{n}</code> = place in line (sent message), <code>{when}</code> = when it reopens (closed message).</p>
+      <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_success">Button pressed (success)</label>
+        <input type="text" class="form-control" id="msg_success" name="msg_success" maxlength="200" value="<?= $h($msgs['success'] ?? '') ?>" placeholder="Sent ✓ - #{n} in line"></div>
+      <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_cooldown">Control cooling down</label>
+        <input type="text" class="form-control" id="msg_cooldown" name="msg_cooldown" maxlength="200" value="<?= $h($msgs['cooldown'] ?? '') ?>" placeholder="Just a moment - try again in {s}s."></div>
+      <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_viewerCooldown">Same visitor too soon (fair play)</label>
+        <input type="text" class="form-control" id="msg_viewerCooldown" name="msg_viewerCooldown" maxlength="200" value="<?= $h($msgs['viewerCooldown'] ?? '') ?>" placeholder="Your next turn is in {s}s - let others have a go!"></div>
+      <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_viewerCap">Visitor hit their hourly limit (fair play)</label>
+        <input type="text" class="form-control" id="msg_viewerCap" name="msg_viewerCap" maxlength="200" value="<?= $h($msgs['viewerCap'] ?? '') ?>" placeholder="You've had your turns for now - give someone else a chance!"></div>
+      <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_alreadyQueued">Already on its way</label>
+        <input type="text" class="form-control" id="msg_alreadyQueued" name="msg_alreadyQueued" maxlength="200" value="<?= $h($msgs['alreadyQueued'] ?? '') ?>" placeholder="Already on its way!"></div>
+      <div class="mb-0"><label class="form-label fw-semibold small mb-1" for="msg_outsideHours">Control closed (outside its hours)</label>
+        <input type="text" class="form-control" id="msg_outsideHours" name="msg_outsideHours" maxlength="200" value="<?= $h($msgs['outsideHours'] ?? '') ?>" placeholder="This one opens {when} - check back then!"></div>
     </div></section>
 
     <!-- Embed -->
