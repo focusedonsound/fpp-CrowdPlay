@@ -191,6 +191,7 @@ cp_relay_register() {
                             onDenied: $loc.onDenied }
                         else { enabled: false } end ),
           turnstileRequired: (.turnstileRequired // false),
+          viewerLimits: (.viewerLimits // null),
           style: (.widget // null),
           tz: (.showTz // null),
           commands: [ .commands[]? | {

@@ -38,6 +38,7 @@ function cpDefaultConfig() {
     "location" => ["enabled" => false, "lat" => null, "lon" => null,
                    "radiusM" => 300, "toleranceM" => 50, "onDenied" => "strict"],
     "turnstileRequired" => false,
+    "viewerLimits" => ["cooldownSec" => 90, "hourlyCap" => 15],
     "showTz" => "",
     "widget" => ["buttonColor" => "", "textColor" => "", "headline" => "", "hideBadge" => false],
     "ui" => ["onboardingSeen" => false, "onboardingTourEnabled" => true],
@@ -88,6 +89,14 @@ if (isset($_POST['locOnDenied']))
 
 // ---- Bot protection (human check) ----
 $cfg['turnstileRequired'] = !empty($_POST['tsRequired']);
+
+// Per-visitor anti-abuse limits (0 = off for each).
+$vlCd  = isset($_POST['vlCooldown']) ? (int)$_POST['vlCooldown'] : 90;
+$vlCap = isset($_POST['vlCap'])      ? (int)$_POST['vlCap']      : 15;
+$cfg['viewerLimits'] = [
+  "cooldownSec" => max(0, min(86400, $vlCd)),
+  "hourlyCap"   => max(0, min(100000, $vlCap)),
+];
 
 // ---- Show time zone (for per-control schedules; premium) ----
 // Stored as an IANA name (e.g. "America/New_York"). Accept only a plausible

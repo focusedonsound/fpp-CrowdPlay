@@ -17,6 +17,12 @@ $widget     = $cfg['widget']   ?? [];
 $hideBadge  = !empty($widget['hideBadge']);
 $commands   = $cfg['commands']  ?? [];
 $showTz     = $cfg['showTz']    ?? '';
+// Per-visitor anti-abuse limits. New installs default to a moderate setting
+// (90s between a visitor's presses, 15/hr); existing configs without the key
+// show those same starting values until saved.
+$vl         = $cfg['viewerLimits'] ?? [];
+$vlCooldown = $vl['cooldownSec'] ?? 90;
+$vlCap      = $vl['hourlyCap']   ?? 15;
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
 $configured = ($relayUrl !== '' && $showId !== '');
 // Optional, operator-set link to off-plugin license-key info. Blank by default:
@@ -184,6 +190,18 @@ if ($cpVersion === '') {
         <option value="strict" <?= (($loc['onDenied'] ?? 'strict') === 'strict') ? 'selected' : '' ?>>Deny the request (strict)</option>
         <option value="lenient" <?= (($loc['onDenied'] ?? '') === 'lenient') ? 'selected' : '' ?>>Allow anyway (lenient)</option>
       </select>
+    </div></section>
+
+    <!-- Fair play: per-visitor limits -->
+    <section class="card mb-3" id="cpCardFair"><div class="card-body">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M6 7h12M9 7l-3 6a3 3 0 0 0 6 0L9 7zM15 7l-3 6a3 3 0 0 0 6 0l-3-6z"/></svg>Fair play &mdash; per-visitor limits</h2>
+      <p class="cp-sub">Keep one person from hogging a button all night. These apply <strong>per visitor</strong> (by their device/network) across <strong>all</strong> your controls, so everyone else keeps playing. Set either field to <strong>0</strong> to turn it off. (A determined abuser can change networks to get a new identity &mdash; turn on the human check below to raise the bar further.)</p>
+      <div class="cp-grid2 mt-2">
+        <div><label class="form-label fw-semibold small mb-1" for="vlCooldown">Seconds between a visitor&rsquo;s own presses</label>
+          <input type="number" class="form-control" id="vlCooldown" name="vlCooldown" min="0" max="86400" value="<?= $h($vlCooldown) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlCap">Max presses per visitor per hour</label>
+          <input type="number" class="form-control" id="vlCap" name="vlCap" min="0" max="100000" value="<?= $h($vlCap) ?>"></div>
+      </div>
     </div></section>
 
     <!-- Bot protection -->

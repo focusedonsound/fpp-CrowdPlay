@@ -72,6 +72,7 @@ It's built by a Christmas lighting enthusiast, for Christmas lighting enthusiast
 | 🎚️ Overlay Triggers | Each control layers its effect on top of the running show without interrupting it |
 | 🕹️ One Button Per Control | Each exposed command is independently embeddable |
 | ⏱️ Smart Rate Limiting | Per-command cooldowns, per-IP burst limits, hourly caps, duplicate suppression |
+| 🤝 Per-Visitor Fair Play | Owner-set per-visitor cooldown + hourly cap (show-wide) so one person can't hog a button |
 | 🔗 Shared Cooldown Groups | Props that share a machine (fog/bubbles) lock together; every viewer sees the live countdown |
 | 📍 Location Gate | Optional — require visitors to be physically near the show (GPS + geofence) |
 | 🛡️ Bot Protection | Optional per-show Cloudflare Turnstile check |
@@ -335,6 +336,7 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
     "onDenied": "strict"
   },
   "widget": { "buttonColor": "", "textColor": "", "headline": "", "hideBadge": false },  // licensed themed widget + badge removal
+  "viewerLimits": { "cooldownSec": 90, "hourlyCap": 15 },  // per-visitor anti-abuse; 0 = off for each
   "turnstileRequired": false
 }
 ```
