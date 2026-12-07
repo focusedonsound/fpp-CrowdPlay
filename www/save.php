@@ -107,7 +107,10 @@ $cfg['messages'] = [];
 foreach (["success", "cooldown", "viewerCooldown", "viewerCap", "alreadyQueued", "outsideHours"] as $mk) {
   $mv = isset($_POST["msg_$mk"]) ? (string)$_POST["msg_$mk"] : "";
   $mv = trim(preg_replace('/\s+/', ' ', strip_tags($mv)));
-  $cfg['messages'][$mk] = mb_substr($mv, 0, 200);
+  // FPP's PHP build ships without the mbstring extension, so mb_substr() is a
+  // fatal there (broke Save in v1.1.4/1.1.5). Byte-based substr is fine for a
+  // plain-text length cap; prefer mb_substr only when it's actually available.
+  $cfg['messages'][$mk] = function_exists('mb_substr') ? mb_substr($mv, 0, 200) : substr($mv, 0, 200);
 }
 
 // ---- Show time zone (for per-control schedules; premium) ----
