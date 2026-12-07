@@ -15,6 +15,14 @@ HERE="${PLUGIN_DIR}/scripts"
 # shellcheck source=./cp_lib.sh
 source "${HERE}/cp_lib.sh"
 
+# Owner preview/test mode (issue #7): `--test <id>` runs the command locally to
+# try it out, but skips all bookkeeping - no local count, no relay push, no lane
+# hold/complete - so testing a button never pollutes the public counter or the
+# caps. Everything else (allowlist lookup, preset resolution, the FPP command) is
+# identical to a real press, so the owner tests exactly what visitors will run.
+TEST=0
+if [[ "${1:-}" == "--test" ]]; then TEST=1; shift; fi
+
 CMD_ID="${1:-}"
 [[ -n "$CMD_ID" ]] || { cp_log "exec: missing command id"; exit 2; }
 
@@ -58,6 +66,13 @@ if [[ $RC -ne 0 ]]; then
     exit 1
 fi
 cp_log "exec: id='$CMD_ID' cmd='$FPP_COMMAND' -> ${RESP:-ok}"
+
+# Preview/test press: stop here. No count, no relay push, no lane hold/complete -
+# the relay never queued this, so there's nothing to release.
+if [[ "$TEST" -eq 1 ]]; then
+    cp_log "exec(test): id='$CMD_ID' ran locally - not counted, no relay, no lane hold"
+    exit 0
+fi
 
 # Count this delivery locally (owner-authoritative) and mirror the rollups to the
 # relay so the public counter matches. Best-effort; never blocks the command.

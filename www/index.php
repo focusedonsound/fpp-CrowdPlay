@@ -478,6 +478,7 @@ function cpRow(c = {}) {
   card.innerHTML =
     '<div class="cp-cmd-head">'
       + '<input type="text" class="form-control f-label" placeholder="Button label — e.g. Make Santa Wave" title="The button text your visitors see.">'
+      + '<button type="button" class="btn btn-sm btn-outline-secondary cp-test" title="Run this now on the player to try it — doesn\'t count toward stats or limits (Save first)">Test</button>'
       + '<button type="button" class="btn btn-sm btn-outline-danger cp-rm" title="Remove this command" aria-label="Remove command" onclick="this.closest(\'.cp-cmd\').remove()">&times;</button>'
     + '</div>'
     + '<div class="cp-cmd-body">'
@@ -564,7 +565,27 @@ function cpRow(c = {}) {
   card.querySelector('.f-ctr-seedyear').value = ctr.seedYear || '';
   card.querySelector('.f-ctr-btn').checked = !!ctr.showOnButton;
   cpCtrEmbed(card);
+  card.querySelector('.cp-test').onclick = () => cpTestRow(card);
   return card;
+}
+
+// Owner preview/test (issue #7): run this control locally on the player to try
+// it, bypassing the relay — so it consumes no cap and doesn't move the counters.
+// Runs the SAVED command by id (cp_exec.sh enforces the allowlist), so Save first.
+async function cpTestRow(card){
+  const id = card.querySelector('.f-id').value.trim()
+    || card.querySelector('.f-label').value.trim().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  if(!id){ msg('Give this control a label first.', true); return; }
+  const btn=card.querySelector('.cp-test'); const was=btn.textContent;
+  btn.disabled=true; btn.textContent='Testing…';
+  try{
+    const fd=new FormData(); fd.set('id', id);
+    const r=await fetch(cpUrl('test_run.php'),{method:'POST',body:fd,cache:'no-store'});
+    const d=await r.json();
+    if(d && d.ok) msg('Test fired ✓ — ran “'+id+'” on the player (not counted, no limits).');
+    else msg((d && d.message) || 'Test failed.', true);
+  }catch(e){ msg('Test failed — is FPPD running?', true); }
+  finally{ btn.disabled=false; btn.textContent=was; }
 }
 function cpAddRow(c){ document.getElementById('cpCmdBody').appendChild(cpRow(c)); }
 
