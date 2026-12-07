@@ -38,9 +38,14 @@ function cpDefaultConfig() {
     "location" => ["enabled" => false, "lat" => null, "lon" => null,
                    "radiusM" => 300, "toleranceM" => 50, "onDenied" => "strict"],
     "turnstileRequired" => false,
-    "viewerLimits" => ["cooldownSec" => 90, "hourlyCap" => 15],
+    // Global pause / kill switch (issue #6). Toggled by pause.php, never by the
+    // main settings form, so the default load + array_replace_recursive preserve
+    // whatever pause.php last set across an ordinary Save.
+    "paused" => false,
+    "viewerLimits" => ["cooldownSec" => 90, "hourlyCap" => 15, "dailyCap" => 0, "perControlDailyCap" => 0],
     "messages" => ["success" => "", "cooldown" => "", "viewerCooldown" => "",
-                   "viewerCap" => "", "alreadyQueued" => "", "outsideHours" => ""],
+                   "viewerCap" => "", "alreadyQueued" => "", "outsideHours" => "",
+                   "paused" => "", "viewerDailyCap" => "", "viewerControlDailyCap" => ""],
     "showTz" => "",
     "widget" => ["buttonColor" => "", "textColor" => "", "headline" => "", "hideBadge" => false],
     "ui" => ["onboardingSeen" => false, "onboardingTourEnabled" => true],
@@ -92,19 +97,26 @@ if (isset($_POST['locOnDenied']))
 // ---- Bot protection (human check) ----
 $cfg['turnstileRequired'] = !empty($_POST['tsRequired']);
 
-// Per-visitor anti-abuse limits (0 = off for each).
-$vlCd  = isset($_POST['vlCooldown']) ? (int)$_POST['vlCooldown'] : 90;
-$vlCap = isset($_POST['vlCap'])      ? (int)$_POST['vlCap']      : 15;
+// Per-visitor anti-abuse limits (0 = off for each). dailyCap + perControlDailyCap
+// are the per-evening budgets (issue #8); default off so existing shows are
+// unchanged until the owner sets them.
+$vlCd       = isset($_POST['vlCooldown'])     ? (int)$_POST['vlCooldown']     : 90;
+$vlCap      = isset($_POST['vlCap'])          ? (int)$_POST['vlCap']          : 15;
+$vlDaily    = isset($_POST['vlDaily'])        ? (int)$_POST['vlDaily']        : 0;
+$vlCtrlDay  = isset($_POST['vlControlDaily']) ? (int)$_POST['vlControlDaily'] : 0;
 $cfg['viewerLimits'] = [
-  "cooldownSec" => max(0, min(86400, $vlCd)),
-  "hourlyCap"   => max(0, min(100000, $vlCap)),
+  "cooldownSec"        => max(0, min(86400, $vlCd)),
+  "hourlyCap"          => max(0, min(100000, $vlCap)),
+  "dailyCap"           => max(0, min(100000, $vlDaily)),
+  "perControlDailyCap" => max(0, min(100000, $vlCtrlDay)),
 ];
 
 // ---- Custom viewer-facing messages (licensed; relay applies only on a licensed
 // show). Empty string = use the built-in default for that message. Plain text
 // only; {s}/{n}/{when} placeholders are preserved for the widget to fill. ----
 $cfg['messages'] = [];
-foreach (["success", "cooldown", "viewerCooldown", "viewerCap", "alreadyQueued", "outsideHours"] as $mk) {
+foreach (["success", "cooldown", "viewerCooldown", "viewerCap", "alreadyQueued", "outsideHours",
+          "paused", "viewerDailyCap", "viewerControlDailyCap"] as $mk) {
   $mv = isset($_POST["msg_$mk"]) ? (string)$_POST["msg_$mk"] : "";
   $mv = trim(preg_replace('/\s+/', ' ', strip_tags($mv)));
   // FPP's PHP build ships without the mbstring extension, so mb_substr() is a

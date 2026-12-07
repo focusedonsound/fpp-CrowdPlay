@@ -23,6 +23,11 @@ $showTz     = $cfg['showTz']    ?? '';
 $vl         = $cfg['viewerLimits'] ?? [];
 $vlCooldown = $vl['cooldownSec'] ?? 90;
 $vlCap      = $vl['hourlyCap']   ?? 15;
+// Per-evening budgets (issue #8); 0 = off, so existing shows are unchanged.
+$vlDaily    = $vl['dailyCap'] ?? 0;
+$vlCtrlDay  = $vl['perControlDailyCap'] ?? 0;
+// Global pause / kill switch (issue #6).
+$paused     = !empty($cfg['paused']);
 // Custom viewer-facing messages (licensed). Blank = use the built-in default.
 $msgs       = $cfg['messages'] ?? [];
 $h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES);
@@ -181,6 +186,11 @@ $fold = [
     <span class="badge rounded-pill <?= $configured ? 'text-bg-secondary' : 'text-bg-warning' ?>" id="cpStatusBadge"><?= $configured ? 'Checking…' : 'Not configured' ?></span>
   </header>
 
+  <!-- Global pause banner (issue #6): shown only while visitor control is frozen. -->
+  <div id="cpPausedBar" class="alert alert-warning d-flex align-items-center gap-2 py-2 px-3 mb-3<?= $paused ? '' : ' d-none' ?>" role="alert" style="font-size:.85rem">
+    <span aria-hidden="true">⏸</span><span><strong>Visitor controls are paused.</strong> Every press is refused with a friendly message until you resume.</span>
+  </div>
+
   <form id="cpForm" onsubmit="return false;">
     <!-- Relay -->
     <section class="card mb-3" id="cpCardRelay"><div class="card-body">
@@ -249,6 +259,13 @@ $fold = [
         <div><label class="form-label fw-semibold small mb-1" for="vlCap">Max presses per visitor per hour</label>
           <input type="number" class="form-control" id="vlCap" name="vlCap" min="0" max="100000" value="<?= $h($vlCap) ?>"></div>
       </div>
+      <div class="cp-grid2 mt-2">
+        <div><label class="form-label fw-semibold small mb-1" for="vlDaily">Max presses per visitor per night <span class="cp-muted fw-normal">&mdash; 0 = off</span></label>
+          <input type="number" class="form-control" id="vlDaily" name="vlDaily" min="0" max="100000" value="<?= $h($vlDaily) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlControlDaily">Max per visitor, per control, per night <span class="cp-muted fw-normal">&mdash; 0 = off</span></label>
+          <input type="number" class="form-control" id="vlControlDaily" name="vlControlDaily" min="0" max="100000" value="<?= $h($vlCtrlDay) ?>"></div>
+      </div>
+      <p class="cp-sub mt-2 mb-0">The per-night budgets reset each day in your <strong>Show time zone</strong> (set under Exposed commands).</p>
     </div></details>
 
     <!-- Bot protection -->
@@ -326,8 +343,14 @@ $fold = [
         <input type="text" class="form-control" id="msg_viewerCap" name="msg_viewerCap" maxlength="200" value="<?= $h($msgs['viewerCap'] ?? '') ?>" placeholder="You've had your turns for now - give someone else a chance!"></div>
       <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_alreadyQueued">Already on its way</label>
         <input type="text" class="form-control" id="msg_alreadyQueued" name="msg_alreadyQueued" maxlength="200" value="<?= $h($msgs['alreadyQueued'] ?? '') ?>" placeholder="Already on its way!"></div>
-      <div class="mb-0"><label class="form-label fw-semibold small mb-1" for="msg_outsideHours">Control closed (outside its hours)</label>
+      <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_outsideHours">Control closed (outside its hours)</label>
         <input type="text" class="form-control" id="msg_outsideHours" name="msg_outsideHours" maxlength="200" value="<?= $h($msgs['outsideHours'] ?? '') ?>" placeholder="This one opens {when} - check back then!"></div>
+      <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_paused">Controls paused (kill switch)</label>
+        <input type="text" class="form-control" id="msg_paused" name="msg_paused" maxlength="200" value="<?= $h($msgs['paused'] ?? '') ?>" placeholder="The show paused the controls for a moment — check back soon! 🎄"></div>
+      <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_viewerDailyCap">Visitor hit their nightly limit (fair play)</label>
+        <input type="text" class="form-control" id="msg_viewerDailyCap" name="msg_viewerDailyCap" maxlength="200" value="<?= $h($msgs['viewerDailyCap'] ?? '') ?>" placeholder="That's all your turns for tonight — come back tomorrow! 🎄"></div>
+      <div class="mb-0"><label class="form-label fw-semibold small mb-1" for="msg_viewerControlDailyCap">Visitor maxed out one control for the night</label>
+        <input type="text" class="form-control" id="msg_viewerControlDailyCap" name="msg_viewerControlDailyCap" maxlength="200" value="<?= $h($msgs['viewerControlDailyCap'] ?? '') ?>" placeholder="You've maxed out this one for today — try another! 🎁"></div>
     </div></details>
 
     <!-- Embed -->
@@ -342,6 +365,20 @@ $fold = [
         <textarea class="form-control cp-embed mt-2" id="cpEmbedAll" rows="3" readonly onclick="this.select()"></textarea>
         <button type="button" class="btn btn-secondary btn-sm mt-2" onclick="cpCopyEmbed('cpEmbedAll')">Copy single-widget code</button>
       </details>
+      <!-- QR code (issue #14): a scannable link straight to the full widget, for a
+           printed yard sign. Generated entirely in the browser (vendored library,
+           no network), so it works on an offline FPP box. -->
+      <div class="mt-3" id="cpQrWrap">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="cpShowQr()">Show QR code</button>
+        <span class="cp-muted small ms-2">A scan-to-play link to your full widget &mdash; print it for a yard sign.</span>
+        <div id="cpQrBox" class="mt-2" style="display:none">
+          <img id="cpQrImg" alt="QR code linking to your CrowdPlay show" width="200" height="200" style="image-rendering:pixelated;background:#fff;border:1px solid var(--cp-line);border-radius:8px;padding:6px">
+          <div class="mt-2 d-flex gap-2 flex-wrap align-items-center">
+            <a id="cpQrDl" class="btn btn-outline-secondary btn-sm" download="crowdplay-qr.png" href="#">Download PNG</a>
+            <code id="cpQrUrl" class="small cp-muted" style="word-break:break-all"></code>
+          </div>
+        </div>
+      </div>
     </div></section>
 
     <!-- Counters & analytics -->
@@ -358,12 +395,18 @@ $fold = [
       <button type="button" class="btn btn-primary" onclick="cpSave()">Save</button>
       <button type="button" class="btn btn-secondary" onclick="cpStart()">Start now</button>
       <button type="button" class="btn btn-secondary" onclick="cpStop()">Stop now</button>
+      <!-- Instant pause/resume (issue #6): freezes visitor control without a
+           Stop/Start. Separate from the main Save so it takes effect at once. -->
+      <button type="button" id="cpPauseBtn" data-paused="<?= $paused ? '1' : '0' ?>" class="btn <?= $paused ? 'btn-warning' : 'btn-outline-warning' ?>" onclick="cpTogglePause()" title="Instantly freeze or resume all visitor control — no Stop/Start needed"><?= $paused ? 'Resume controls' : 'Pause controls' ?></button>
       <span id="cpMsg"></span>
     </div>
     <p class="cp-sub mt-2" style="font-size:.78rem"><b>Start now</b> works immediately. To have CrowdPlay start automatically before your show, add the <b>CrowdPlay&nbsp;-&nbsp;Start</b> command to your schedule &mdash; that command becomes available after you restart FPPD once (FPP shows a &ldquo;restart&rdquo; banner right after installing the plugin).</p>
   </form>
 </div>
 
+<!-- Vendored QR generator (qrcode-generator 1.4.4, MIT). Inlined so it needs no
+     network and works on an offline FPP box. Exposes a global `qrcode()`. -->
+<script><?php @readfile($cpRoot . '/www/vendor/qrcode.min.js'); ?></script>
 <script>
 const CP_PLUGIN = 'fpp-CrowdPlay';
 const cpUrl = (p) => 'plugin.php?plugin=' + CP_PLUGIN + '&nopage=1&page=www/' + p;
@@ -710,6 +753,35 @@ async function cpStop(){
   cpRefreshStatus();
 }
 
+// Global pause / kill switch (issue #6). Flips the relay-side `paused` flag via
+// pause.php (which re-registers immediately), so visitor control freezes/resumes
+// within ~1s without a Stop/Start. Reflects the result in the button + banner.
+function cpSetPausedUI(p){
+  const btn=document.getElementById('cpPauseBtn');
+  if(btn){ btn.dataset.paused = p?'1':'0'; btn.textContent = p?'Resume controls':'Pause controls';
+    btn.className = 'btn ' + (p?'btn-warning':'btn-outline-warning'); }
+  const bar=document.getElementById('cpPausedBar'); if(bar) bar.classList.toggle('d-none', !p);
+}
+async function cpTogglePause(){
+  const btn=document.getElementById('cpPauseBtn'); if(!btn) return;
+  const to = btn.dataset.paused==='1' ? '0' : '1';
+  btn.disabled=true;
+  try{
+    const fd=new FormData(); fd.set('to', to);
+    const r=await fetch(cpUrl('pause.php'),{method:'POST',body:fd,cache:'no-store'});
+    const d=await r.json();
+    if(d && d.ok){
+      cpSetPausedUI(!!d.paused);
+      const live = d.relaySync==='ok';
+      msg(d.paused
+        ? ('Paused ✓ — visitor controls frozen' + (live?' (live).':', run Start to sync.'))
+        : ('Resumed ✓ — visitor controls are live again' + (live?'.':' (run Start to sync).')),
+        d.relaySync==='failed');
+    } else { msg((d && d.message) || 'Could not change pause state', true); }
+  }catch(e){ msg('Network error changing pause state', true); }
+  finally{ btn.disabled=false; }
+}
+
 function cpUseMyLocation(){
   if(!navigator.geolocation){ msg('This browser has no geolocation.', true); return; }
   // FPP's settings page is served over plain HTTP; browsers only expose
@@ -807,6 +879,32 @@ function cpUpdateCounterEmbeds(){ document.querySelectorAll('#cpCmdBody .cp-cmd'
 function cpCopyEmbed(which){
   const t=document.getElementById(which||'cpEmbed'); t.select();
   navigator.clipboard ? navigator.clipboard.writeText(t.value).then(()=>msg('Embed code copied ✓')) : document.execCommand('copy');
+}
+
+// QR code (issue #14): encode the full-widget URL and render it to a canvas as a
+// real PNG (so Download gives a proper .png), entirely client-side.
+function cpQrTargetUrl(){
+  const relay=cpEmbedBase(), show=document.getElementById('showId').value.trim();
+  return (relay && show) ? (relay+'/widget?show='+encodeURIComponent(show)) : '';
+}
+function cpShowQr(){
+  const url=cpQrTargetUrl();
+  if(!url){ msg('Set a Show name (and Save) first.', true); return; }
+  if(typeof qrcode==='undefined'){ msg('QR code library didn’t load.', true); return; }
+  try{
+    const qr=qrcode(0,'M'); qr.addData(url); qr.make();
+    const n=qr.getModuleCount(), quiet=4, scale=8, size=(n+quiet*2)*scale;
+    const cv=document.createElement('canvas'); cv.width=cv.height=size;
+    const ctx=cv.getContext('2d');
+    ctx.fillStyle='#fff'; ctx.fillRect(0,0,size,size);
+    ctx.fillStyle='#000';
+    for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(qr.isDark(r,c)) ctx.fillRect((c+quiet)*scale,(r+quiet)*scale,scale,scale);
+    const dataUrl=cv.toDataURL('image/png');
+    document.getElementById('cpQrImg').src=dataUrl;
+    document.getElementById('cpQrDl').href=dataUrl;
+    document.getElementById('cpQrUrl').textContent=url;
+    document.getElementById('cpQrBox').style.display='block';
+  }catch(e){ msg('Could not generate the QR code.', true); }
 }
 
 // Live status badge in the header. Beyond "is it configured", ask status.php
