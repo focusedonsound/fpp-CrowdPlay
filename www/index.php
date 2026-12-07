@@ -253,17 +253,25 @@ $fold = [
       <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M6 7h12M9 7l-3 6a3 3 0 0 0 6 0L9 7zM15 7l-3 6a3 3 0 0 0 6 0l-3-6z"/></svg>Fair play &mdash; per-visitor limits</h2><span class="cp-foldstate"><?= $h($fold['fair']) ?></span></summary>
       <div class="card-body cp-foldbody">
       <p class="cp-sub">Keep one person from hogging a button all night. These apply <strong>per visitor</strong> (by their device/network) across <strong>all</strong> your controls, so everyone else keeps playing. Set either field to <strong>0</strong> to turn it off. (A determined abuser can change networks to get a new identity &mdash; turn on the human check below to raise the bar further.)</p>
+      <?php
+        // Short hover helpers for each Fair-play field (issue follow-up): applied
+        // to BOTH the label and the input box so a hover over either shows it.
+        $tipCooldown = 'The shortest time one visitor must wait between their own presses, across all your controls. Stops rapid repeat-tapping. 0 turns it off.';
+        $tipCap      = 'The most presses one visitor can make in any rolling 60-minute window, across all your controls. 0 turns it off.';
+        $tipDaily    = 'The most presses one visitor can make in a single show night, across all controls. Resets daily in your show time zone. 0 turns it off.';
+        $tipCtrlDay  = 'The most presses one visitor can make on a single control per night. Lets them spread presses across controls but not spam just one. 0 turns it off.';
+      ?>
       <div class="cp-grid2 mt-2">
-        <div><label class="form-label fw-semibold small mb-1" for="vlCooldown">Seconds between a visitor&rsquo;s own presses</label>
-          <input type="number" class="form-control" id="vlCooldown" name="vlCooldown" min="0" max="86400" value="<?= $h($vlCooldown) ?>"></div>
-        <div><label class="form-label fw-semibold small mb-1" for="vlCap">Max presses per visitor per hour</label>
-          <input type="number" class="form-control" id="vlCap" name="vlCap" min="0" max="100000" value="<?= $h($vlCap) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlCooldown" title="<?= $h($tipCooldown) ?>">Seconds between a visitor&rsquo;s own presses</label>
+          <input type="number" class="form-control" id="vlCooldown" name="vlCooldown" min="0" max="86400" value="<?= $h($vlCooldown) ?>" title="<?= $h($tipCooldown) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlCap" title="<?= $h($tipCap) ?>">Max presses per visitor per hour</label>
+          <input type="number" class="form-control" id="vlCap" name="vlCap" min="0" max="100000" value="<?= $h($vlCap) ?>" title="<?= $h($tipCap) ?>"></div>
       </div>
       <div class="cp-grid2 mt-2">
-        <div><label class="form-label fw-semibold small mb-1" for="vlDaily">Max presses per visitor per night <span class="cp-muted fw-normal">&mdash; 0 = off</span></label>
-          <input type="number" class="form-control" id="vlDaily" name="vlDaily" min="0" max="100000" value="<?= $h($vlDaily) ?>"></div>
-        <div><label class="form-label fw-semibold small mb-1" for="vlControlDaily">Max per visitor, per control, per night <span class="cp-muted fw-normal">&mdash; 0 = off</span></label>
-          <input type="number" class="form-control" id="vlControlDaily" name="vlControlDaily" min="0" max="100000" value="<?= $h($vlCtrlDay) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlDaily" title="<?= $h($tipDaily) ?>">Max presses per visitor per night <span class="cp-muted fw-normal">&mdash; 0 = off</span></label>
+          <input type="number" class="form-control" id="vlDaily" name="vlDaily" min="0" max="100000" value="<?= $h($vlDaily) ?>" title="<?= $h($tipDaily) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlControlDaily" title="<?= $h($tipCtrlDay) ?>">Max per visitor, per control, per night <span class="cp-muted fw-normal">&mdash; 0 = off</span></label>
+          <input type="number" class="form-control" id="vlControlDaily" name="vlControlDaily" min="0" max="100000" value="<?= $h($vlCtrlDay) ?>" title="<?= $h($tipCtrlDay) ?>"></div>
       </div>
       <p class="cp-sub mt-2 mb-0">The per-night budgets reset each day in your <strong>Show time zone</strong> (set under Exposed commands).</p>
     </div></details>
