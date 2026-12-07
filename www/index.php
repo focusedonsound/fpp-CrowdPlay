@@ -389,6 +389,10 @@ $fold = [
       <p class="cp-sub">How many times each control has actually run on this player, over several time windows &mdash; counted locally so it works online or not. Turn a control's <b>Public counter</b> (in its card above) on to show these numbers on your own site. Denial diagnostics are a licensed extra.</p>
       <div id="cpStats" class="cp-muted">Loading&hellip;</div>
       <button type="button" class="btn btn-secondary btn-sm mt-3" onclick="cpLoadCounts()">Refresh</button>
+      <hr class="my-3">
+      <div class="fw-semibold small mb-1">Moderation <span class="cp-muted fw-normal">&mdash; block an abusive visitor. IPs are hashed; no addresses are ever stored.</span></div>
+      <div id="cpMod" class="cp-muted small">Loading&hellip;</div>
+      <button type="button" class="btn btn-secondary btn-sm mt-2" onclick="cpLoadModeration()">Refresh moderation</button>
     </div></details>
 
     <div class="cp-actions">
@@ -1003,6 +1007,46 @@ async function cpLoadCounts(){
   }catch(e){ el.textContent='Could not load counts.'; }
 }
 
+// Moderation (issue #9): list recent heavy visitors (hashed) + the blocklist,
+// with a Block / Unblock action. IPs never appear — only a short hash label.
+async function cpLoadModeration(){
+  const el=document.getElementById('cpMod'); if(!el) return; el.textContent='Loading…';
+  try{
+    const r=await fetch(cpUrl('moderation.php'),{cache:'no-store'});
+    const d=await r.json();
+    if(d.error){
+      el.innerHTML='<span class="cp-muted">'+(d.error==='not-configured'?'Set a Show name and Save first.':d.error==='relay-unreachable'?'Couldn’t reach the relay — run Start to sync, then retry.':cpEsc(d.error))+'</span>';
+      return;
+    }
+    const heavy=d.heavy||[], blocked=d.blocked||[];
+    const blockedSet={}; blocked.forEach(b=>blockedSet[b.hash]=true);
+    let html='<div class="mb-1">Most active visitors (last hour)</div>';
+    if(!heavy.length){ html+='<div class="cp-muted mb-2">No visitor activity in the last hour.</div>'; }
+    else{ html+='<ul class="list-unstyled mb-2">';
+      heavy.forEach(v=>{ const isB=!!blockedSet[v.hash];
+        html+='<li class="d-flex align-items-center gap-2 py-1"><code>'+cpEsc(v.label)+'…</code>'
+          +'<span class="cp-muted">'+(v.count|0)+' press'+((v.count|0)===1?'':'es')+'</span>'
+          +'<button type="button" class="btn btn-sm '+(isB?'btn-outline-success':'btn-outline-danger')+' ms-auto" data-h="'+cpEsc(v.hash)+'" data-a="'+(isB?'unblock':'block')+'" onclick="cpBlock(this)">'+(isB?'Unblock':'Block')+'</button></li>'; });
+      html+='</ul>'; }
+    const extra=blocked.filter(b=>!heavy.some(h=>h.hash===b.hash));
+    if(extra.length){ html+='<div class="mb-1 mt-2">Blocked (quiet now)</div><ul class="list-unstyled mb-0">';
+      extra.forEach(b=>{ html+='<li class="d-flex align-items-center gap-2 py-1"><code>'+cpEsc(b.label)+'…</code><button type="button" class="btn btn-sm btn-outline-success ms-auto" data-h="'+cpEsc(b.hash)+'" data-a="unblock" onclick="cpBlock(this)">Unblock</button></li>'; });
+      html+='</ul>'; }
+    el.innerHTML=html;
+  }catch(e){ el.textContent='Could not load moderation.'; }
+}
+async function cpBlock(btn){
+  const hash=btn.dataset.h, action=btn.dataset.a;
+  btn.disabled=true;
+  try{
+    const fd=new FormData(); fd.set('hash',hash); fd.set('action',action);
+    const r=await fetch(cpUrl('moderation.php'),{method:'POST',body:fd,cache:'no-store'});
+    const d=await r.json();
+    if(d && d.ok){ msg(action==='block'?'Visitor blocked ✓':'Visitor unblocked ✓'); cpLoadModeration(); }
+    else { msg('Moderation failed'+((d&&d.error)?(': '+d.error):''), true); btn.disabled=false; }
+  }catch(e){ msg('Moderation request failed', true); btn.disabled=false; }
+}
+
 (EXISTING.length ? EXISTING : [{}]).forEach(cpAddRow);
 // Default the Show time zone to the operator's own zone when none is saved yet
 // (they're almost always configuring from near the show). Add it to the list if
@@ -1021,6 +1065,7 @@ cpLoadFppCommands();
 cpLoadPresets();
 cpUpdateEmbed();
 cpLoadCounts();
+cpLoadModeration();
 cpRefreshStatus();
 // Relay URL is fixed (hosted for everyone) - only the show name affects the embed.
 document.getElementById('showId').addEventListener('input', ()=>{ cpUpdateEmbed(); cpRefreshStatus(); });
