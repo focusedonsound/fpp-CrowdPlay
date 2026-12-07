@@ -774,7 +774,7 @@ function cpEmbedPerCommand(){
   const showE=encodeURIComponent(show);
   return rows.map(c=>{
     const id=encodeURIComponent(cpCmdId(c));
-    return '<!-- '+c.label+' -->\n<iframe src="'+relay+'/widget?show='+showE+'&cmd='+id+'"\n        width="240" height="96" style="border:0" allow="geolocation"></iframe>';
+    return '<!-- '+c.label+' -->\n<iframe src="'+relay+'/widget?show='+showE+'&cmd='+id+'"\n        width="240" height="118" style="border:0" allow="geolocation"></iframe>';
   }).join('\n\n');
 }
 // All controls stacked in one widget.
