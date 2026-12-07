@@ -45,6 +45,31 @@ if ($cpVersion === '') {
     $g = @trim((string)@shell_exec('git -C ' . escapeshellarg($cpRoot) . ' describe --tags --abbrev=0 2>/dev/null'));
     if ($g !== '') $cpVersion = $g;
 }
+
+// #21: "Release notes" link by the version pill. Derive the repo home from
+// pluginInfo.json; link to this version's GitHub release (notes live there -
+// releaseNotesStyle: gitRelease), falling back to the releases index.
+$homeURL = 'https://github.com/focusedonsound/fpp-CrowdPlay';
+$piFile = $cpRoot . '/pluginInfo.json';
+if (is_file($piFile)) {
+    $pi = json_decode((string)@file_get_contents($piFile), true);
+    if (is_array($pi) && !empty($pi['homeURL'])) $homeURL = rtrim((string)$pi['homeURL'], '/');
+}
+$releaseUrl = $homeURL . '/releases' . ($cpVersion !== '' ? '/tag/' . rawurlencode($cpVersion) : '');
+
+// #20: short state summaries for the collapsible optional cards.
+$msgsSet = 0; foreach (($cfg['messages'] ?? []) as $mv) { if (trim((string)$mv) !== '') $msgsSet++; }
+$ctrOn = 0; foreach (($commands ?? []) as $cc) { if (!empty($cc['counter']['enabled'])) $ctrOn++; }
+$widgetCustom = (($widget['buttonColor'] ?? '') !== '' || ($widget['textColor'] ?? '') !== '' || ($widget['headline'] ?? '') !== '' || $hideBadge);
+$fold = [
+  'loc'  => !empty($loc['enabled']) ? 'on · ' . (int)($loc['radiusM'] ?? 300) . 'm' : 'off',
+  'fair' => ($vlCooldown == 0 && $vlCap == 0) ? 'off'
+              : (($vlCooldown > 0 ? (int)$vlCooldown . 's' : '—') . ' · ' . ($vlCap > 0 ? (int)$vlCap . '/hr' : '—')),
+  'bot'  => !empty($cfg['turnstileRequired']) ? 'on' : 'off',
+  'wg'   => $widgetCustom ? 'custom' : 'default',
+  'msgs' => $msgsSet > 0 ? ($msgsSet . ' set') : 'default',
+  'ctr'  => $ctrOn > 0 ? ($ctrOn . ' public') : 'private',
+];
 ?>
 
 <style>
@@ -115,6 +140,22 @@ if ($cpVersion === '') {
   .cp-sdtimes{display:flex; gap:12px; margin-top:9px}
   .cp-sdtimes label{display:flex; flex-direction:column; font-size:11px; gap:3px; color:var(--cp-muted)}
   .cp-sdbtns{display:flex; justify-content:space-between; margin-top:12px}
+
+  /* #1: FPP's global input sizing stretches Bootstrap switch/checkbox inputs
+     into wide green pills - pin explicit sizes (scoped to the plugin page). */
+  #cpWrap .form-check-input{width:1em !important; height:1em !important; flex:0 0 auto; margin-top:.25em}
+  #cpWrap .form-switch .form-check-input{width:2em !important}
+
+  /* #20: collapsible optional cards. Collapsed by default; a <summary> shows the
+     title + a one-line state summary, so the page stays scannable. */
+  #cpWrap details.cp-fold>summary{cursor:pointer; display:flex; align-items:center; gap:10px; list-style:none}
+  #cpWrap details.cp-fold>summary::-webkit-details-marker{display:none}
+  #cpWrap details.cp-fold>summary>h2{margin-bottom:0 !important}
+  #cpWrap details.cp-fold>summary .cp-foldstate{margin-left:auto; font-size:.76rem; font-weight:600; color:var(--cp-muted); text-align:right; white-space:nowrap}
+  #cpWrap details.cp-fold>summary::after{content:"\25B8"; color:var(--cp-muted); flex:0 0 auto; transition:transform .15s}
+  #cpWrap details.cp-fold[open]>summary::after{transform:rotate(90deg)}
+  #cpWrap details.cp-fold[open]>summary{padding-bottom:.35rem}
+  #cpWrap details.cp-fold>.cp-foldbody{padding-top:.25rem}
 </style>
 
 <div id="cpWrap">
@@ -134,7 +175,7 @@ if ($cpVersion === '') {
       <g transform="rotate(26 300 360)"><rect x="276" y="236" width="56" height="170" rx="28" fill="#ffffff"/><circle cx="304" cy="250" r="30" fill="#ffffff"/></g>
     </svg>
     <div class="me-auto">
-      <h1 class="h4 mb-0 d-flex align-items-center gap-2">CrowdPlay<?php if ($cpVersion !== ''): ?> <span class="badge text-bg-secondary align-middle" style="font-size:.55em"><?= $h($cpVersion) ?></span><?php endif; ?></h1>
+      <h1 class="h4 mb-0 d-flex align-items-center gap-2">CrowdPlay<?php if ($cpVersion !== ''): ?> <span class="badge text-bg-secondary align-middle" style="font-size:.55em"><?= $h($cpVersion) ?></span><?php endif; ?> <a href="<?= $h($releaseUrl) ?>" target="_blank" rel="noopener" class="cp-muted text-decoration-none align-middle" style="font-size:.62rem;font-weight:600" title="What&rsquo;s new in this version (opens GitHub)">Release&nbsp;notes&nbsp;&rarr;</a></h1>
       <div class="text-secondary small">Put the show in their hands.</div>
     </div>
     <span class="badge rounded-pill <?= $configured ? 'text-bg-secondary' : 'text-bg-warning' ?>" id="cpStatusBadge"><?= $configured ? 'Checking…' : 'Not configured' ?></span>
@@ -165,8 +206,10 @@ if ($cpVersion === '') {
     </div></section>
 
     <!-- Location -->
-    <section class="card mb-3" id="cpCardLoc"><div class="card-body">
-      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.3"/></svg>Location gating</h2>
+    <details class="card mb-3 cp-fold" id="cpCardLoc" data-fold="loc">
+      <summary class="card-body cp-foldsum">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.3"/></svg>Location gating</h2><span class="cp-foldstate"><?= $h($fold['loc']) ?></span></summary>
+      <div class="card-body cp-foldbody">
       <p class="cp-sub">Optionally require a visitor to be near the show. Checked at the relay from the visitor's device; coordinates aren't stored.</p>
       <div class="form-check form-switch">
         <input class="form-check-input" type="checkbox" id="locEnabled" name="locEnabled" <?= !empty($loc['enabled']) ? 'checked' : '' ?>>
@@ -192,11 +235,13 @@ if ($cpVersion === '') {
         <option value="strict" <?= (($loc['onDenied'] ?? 'strict') === 'strict') ? 'selected' : '' ?>>Deny the request (strict)</option>
         <option value="lenient" <?= (($loc['onDenied'] ?? '') === 'lenient') ? 'selected' : '' ?>>Allow anyway (lenient)</option>
       </select>
-    </div></section>
+    </div></details>
 
     <!-- Fair play: per-visitor limits -->
-    <section class="card mb-3" id="cpCardFair"><div class="card-body">
-      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M6 7h12M9 7l-3 6a3 3 0 0 0 6 0L9 7zM15 7l-3 6a3 3 0 0 0 6 0l-3-6z"/></svg>Fair play &mdash; per-visitor limits</h2>
+    <details class="card mb-3 cp-fold" id="cpCardFair" data-fold="fair">
+      <summary class="card-body cp-foldsum">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M6 7h12M9 7l-3 6a3 3 0 0 0 6 0L9 7zM15 7l-3 6a3 3 0 0 0 6 0l-3-6z"/></svg>Fair play &mdash; per-visitor limits</h2><span class="cp-foldstate"><?= $h($fold['fair']) ?></span></summary>
+      <div class="card-body cp-foldbody">
       <p class="cp-sub">Keep one person from hogging a button all night. These apply <strong>per visitor</strong> (by their device/network) across <strong>all</strong> your controls, so everyone else keeps playing. Set either field to <strong>0</strong> to turn it off. (A determined abuser can change networks to get a new identity &mdash; turn on the human check below to raise the bar further.)</p>
       <div class="cp-grid2 mt-2">
         <div><label class="form-label fw-semibold small mb-1" for="vlCooldown">Seconds between a visitor&rsquo;s own presses</label>
@@ -204,17 +249,19 @@ if ($cpVersion === '') {
         <div><label class="form-label fw-semibold small mb-1" for="vlCap">Max presses per visitor per hour</label>
           <input type="number" class="form-control" id="vlCap" name="vlCap" min="0" max="100000" value="<?= $h($vlCap) ?>"></div>
       </div>
-    </div></section>
+    </div></details>
 
     <!-- Bot protection -->
-    <section class="card mb-3" id="cpCardBot"><div class="card-body">
-      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Bot protection</h2>
+    <details class="card mb-3 cp-fold" id="cpCardBot" data-fold="bot">
+      <summary class="card-body cp-foldsum">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v5c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Bot protection</h2><span class="cp-foldstate"><?= $h($fold['bot']) ?></span></summary>
+      <div class="card-body cp-foldbody">
       <p class="cp-sub">Add a Cloudflare &ldquo;confirm you&rsquo;re human&rdquo; check before a press goes through. <strong>Off by default</strong> &mdash; the relay already rate-limits every press (cooldown, per-visitor burst limit, hourly cap, duplicate-press guard), so most shows don&rsquo;t need this. Turning it on can occasionally show a challenge, and some phone browsers struggle with it inside an embedded page, so leave it off unless you&rsquo;re seeing abuse.</p>
       <div class="form-check form-switch">
         <input class="form-check-input" type="checkbox" id="tsRequired" name="tsRequired" <?= !empty($cfg['turnstileRequired']) ? 'checked' : '' ?>>
         <label class="form-check-label fw-semibold" for="tsRequired">Require a human check (Turnstile)</label>
       </div>
-    </div></section>
+    </div></details>
 
     <!-- Commands -->
     <section class="card mb-3" id="cpCardCmd"><div class="card-body">
@@ -242,8 +289,10 @@ if ($cpVersion === '') {
     </div></section>
 
     <!-- Widget appearance (premium) -->
-    <section class="card mb-3" id="cpCardStyle"><div class="card-body">
-      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.9 2-2 0-1.2-1-1.8-1-2.8 0-.7.6-1.2 1.4-1.2H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/></svg>Widget appearance</h2>
+    <details class="card mb-3 cp-fold" id="cpCardStyle" data-fold="wg">
+      <summary class="card-body cp-foldsum">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.9 2-2 0-1.2-1-1.8-1-2.8 0-.7.6-1.2 1.4-1.2H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/></svg>Widget appearance</h2><span class="cp-foldstate"><?= $h($fold['wg']) ?></span></summary>
+      <div class="card-body cp-foldbody">
       <p class="cp-sub">Match the buttons to your site. Applied on licensed shows; without a license key the widget uses the default look. Re-run Start after changing.</p>
       <div class="cp-grid2">
         <div><label class="form-label fw-semibold small mb-1" for="wgButtonColor">Button color</label>
@@ -258,11 +307,13 @@ if ($cpVersion === '') {
         <label class="form-check-label fw-semibold" for="wgHideBadge">Hide the &ldquo;Powered by CrowdPlay&rdquo; badge <span class="badge text-bg-light border ms-1">licensed</span></label>
       </div>
       <p class="cp-sub mt-1 mb-0">Off by default &mdash; the small badge appears on every widget. Turning it off needs a license key; the relay keeps the badge on free shows.</p>
-    </div></section>
+    </div></details>
 
     <!-- Custom messages (licensed) -->
-    <section class="card mb-3" id="cpCardMsgs"><div class="card-body">
-      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Custom messages <span class="badge text-bg-light border ms-1">licensed</span></h2>
+    <details class="card mb-3 cp-fold" id="cpCardMsgs" data-fold="msgs">
+      <summary class="card-body cp-foldsum">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Custom messages <span class="badge text-bg-light border ms-1">licensed</span></h2><span class="cp-foldstate"><?= $h($fold['msgs']) ?></span></summary>
+      <div class="card-body cp-foldbody">
       <p class="cp-sub">Put the little messages visitors see in your own voice. Leave a field blank to use the default shown in it. Applied on licensed shows &mdash; without a license key the widget uses the defaults. <strong>Save</strong> to apply.</p>
       <p class="cp-sub mb-2">Placeholders you can use: <code>{s}</code> = seconds left (cooldown messages), <code>{n}</code> = place in line (sent message), <code>{when}</code> = when it reopens (closed message).</p>
       <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_success">Button pressed (success)</label>
@@ -277,7 +328,7 @@ if ($cpVersion === '') {
         <input type="text" class="form-control" id="msg_alreadyQueued" name="msg_alreadyQueued" maxlength="200" value="<?= $h($msgs['alreadyQueued'] ?? '') ?>" placeholder="Already on its way!"></div>
       <div class="mb-0"><label class="form-label fw-semibold small mb-1" for="msg_outsideHours">Control closed (outside its hours)</label>
         <input type="text" class="form-control" id="msg_outsideHours" name="msg_outsideHours" maxlength="200" value="<?= $h($msgs['outsideHours'] ?? '') ?>" placeholder="This one opens {when} - check back then!"></div>
-    </div></section>
+    </div></details>
 
     <!-- Embed -->
     <section class="card mb-3" id="cpCardEmbed"><div class="card-body">
@@ -294,12 +345,14 @@ if ($cpVersion === '') {
     </div></section>
 
     <!-- Counters & analytics -->
-    <section class="card mb-3" id="cpCardStats"><div class="card-body">
-      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Counters &amp; analytics</h2>
+    <details class="card mb-3 cp-fold" id="cpCardStats" data-fold="ctr">
+      <summary class="card-body cp-foldsum">
+      <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Counters &amp; analytics</h2><span class="cp-foldstate"><?= $h($fold['ctr']) ?></span></summary>
+      <div class="card-body cp-foldbody">
       <p class="cp-sub">How many times each control has actually run on this player, over several time windows &mdash; counted locally so it works online or not. Turn a control's <b>Public counter</b> (in its card above) on to show these numbers on your own site. Denial diagnostics are a licensed extra.</p>
       <div id="cpStats" class="cp-muted">Loading&hellip;</div>
       <button type="button" class="btn btn-secondary btn-sm mt-3" onclick="cpLoadCounts()">Refresh</button>
-    </div></section>
+    </div></details>
 
     <div class="cp-actions">
       <button type="button" class="btn btn-primary" onclick="cpSave()">Save</button>
@@ -855,4 +908,15 @@ document.getElementById('showId').addEventListener('input', ()=>{ cpUpdateEmbed(
 // Keep the per-control embeds in sync as labels/ids/public toggles change.
 document.getElementById('cpCmdBody').addEventListener('input', cpUpdateEmbed);
 document.getElementById('cpCmdBody').addEventListener('change', cpUpdateEmbed);
+
+// #20: remember each collapsible card's open/closed state per browser. Cards are
+// collapsed by default (no `open` in markup); a stored '1' reopens one. Storage
+// is best-effort (private windows / blocked site data throw), so wrap it.
+(function(){
+  document.querySelectorAll('#cpWrap details.cp-fold').forEach(function(d){
+    var k='cpfold:'+(d.getAttribute('data-fold')||d.id);
+    try{ if(localStorage.getItem(k)==='1') d.open=true; }catch(e){}
+    d.addEventListener('toggle', function(){ try{ localStorage.setItem(k, d.open?'1':'0'); }catch(e){} });
+  });
+})();
 </script>
