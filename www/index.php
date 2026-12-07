@@ -332,9 +332,9 @@ $fold = [
       <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Custom messages <span class="badge text-bg-light border ms-1">licensed</span></h2><span class="cp-foldstate"><?= $h($fold['msgs']) ?></span></summary>
       <div class="card-body cp-foldbody">
       <p class="cp-sub">Put the little messages visitors see in your own voice. Leave a field blank to use the default shown in it. Applied on licensed shows &mdash; without a license key the widget uses the defaults. <strong>Save</strong> to apply.</p>
-      <p class="cp-sub mb-2">Placeholders you can use: <code>{s}</code> = seconds left (cooldown messages), <code>{n}</code> = place in line (sent message), <code>{when}</code> = when it reopens (closed message).</p>
+      <p class="cp-sub mb-2">Placeholders you can use: <code>{s}</code> = seconds left (cooldown messages), <code>{n}</code> = place in line (sent message), <code>{eta}</code> = estimated wait, e.g. &ldquo;1m30s&rdquo; (sent message), <code>{when}</code> = when it reopens (closed message).</p>
       <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_success">Button pressed (success)</label>
-        <input type="text" class="form-control" id="msg_success" name="msg_success" maxlength="200" value="<?= $h($msgs['success'] ?? '') ?>" placeholder="Sent ✓ - #{n} in line"></div>
+        <input type="text" class="form-control" id="msg_success" name="msg_success" maxlength="200" value="<?= $h($msgs['success'] ?? '') ?>" placeholder="Sent ✓ - #{n} in line (~{eta})"></div>
       <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_cooldown">Control cooling down</label>
         <input type="text" class="form-control" id="msg_cooldown" name="msg_cooldown" maxlength="200" value="<?= $h($msgs['cooldown'] ?? '') ?>" placeholder="Just a moment - try again in {s}s."></div>
       <div class="mb-2"><label class="form-label fw-semibold small mb-1" for="msg_viewerCooldown">Same visitor too soon (fair play)</label>
