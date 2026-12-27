@@ -64,11 +64,41 @@ trap cp_shutdown TERM INT
 cp_nap() { sleep "$1" & SLEEP_PID=$!; wait "$SLEEP_PID" 2>/dev/null; SLEEP_PID=""; }
 
 cp_log "poll: starting (relay=$RELAY_URL show=$SHOW_ID interval=${INTERVAL_SEC}s maxWorkers=$MAXW pid=$$)"
-cp_relay_register || cp_log "poll: initial register failed (will still poll)"
 BACKOFF=1
 CP_HDR="$(cp_keyfile "$SHOW_KEY")"
 
+# Keep the running loop in step with the config file. The settings page re-syncs
+# to the relay itself on Save, but a LONG-running loop otherwise keeps the values
+# it read at startup - so a renamed show would poll the old Show ID forever, and
+# a Save whose relay sync failed would never be retried. We watch the config
+# mtime and, on any change (or until a register finally succeeds), re-read the
+# Show ID/key and re-register. cp_sync_config sets SHOW_ID/SHOW_KEY/CP_HDR/PAUSED
+# and REG_OK (0 => retry on the next pass).
+REG_OK=1
+CFG_MTIME=0
+NET_OK=1       # relay reachable? log only on change, so an outage is visible but not spammed
+OWN_OK=1       # Show ID ownership OK? (relay returns show-taken if another player claimed it)
+cp_sync_config() {
+    SHOW_ID="$(cp_cfg '.showId')"
+    SHOW_KEY="$(cp_cfg '.showKey')"
+    PAUSED="$(cp_cfg '.paused')"
+    CP_HDR="$(cp_keyfile "$SHOW_KEY")"
+    if cp_relay_register; then REG_OK=1; else REG_OK=0; fi
+}
+cp_sync_config
+CFG_MTIME="$(stat -c %Y "$CP_CFG_FILE" 2>/dev/null || echo 0)"
+[[ "$REG_OK" -eq 1 ]] || cp_log "poll: initial register failed (will keep polling and retry)"
+
 while [[ $RUNNING -eq 1 ]]; do
+    # Pick up config edits (show rename, pause, limits) and retry a register that
+    # earlier failed, so a long-running loop never drifts from the saved config.
+    m="$(stat -c %Y "$CP_CFG_FILE" 2>/dev/null || echo 0)"
+    if [[ "$m" != "$CFG_MTIME" || "$REG_OK" -ne 1 ]]; then
+        CFG_MTIME="$m"
+        cp_sync_config
+        cp_log "poll: config re-synced (show=$SHOW_ID paused=${PAUSED:-false} reg=$REG_OK)"
+    fi
+
     # Interruptible short-poll: ask the relay to answer immediately (hold=0) so
     # its Durable Object can go idle between polls (idle DOs aren't billed for
     # duration). curl runs in the background and we wait on it, so a Stop aborts
@@ -89,17 +119,42 @@ while [[ $RUNNING -eq 1 ]]; do
 
     case "$RESP" in
         *show-taken*)
-            cp_log "poll: Show ID '${SHOW_ID}' is owned by another player - check the Show name in CrowdPlay settings. Backing off."
+            # Log once on the transition, not every 30s, so the log isn't flooded
+            # while the Show ID stays claimed by another player.
+            if [[ "$OWN_OK" -eq 1 ]]; then
+                cp_log "poll: Show ID '${SHOW_ID}' is owned by another player - check the Show name in CrowdPlay settings. Backing off (silencing this until it clears)."
+                OWN_OK=0
+            fi
             cp_nap 30; continue ;;
     esac
 
     if [[ -z "$RESP" ]]; then
-        # no response (network/timeout) - re-poll with capped backoff
+        # No response (network/timeout). Note the outage ONCE (on the transition)
+        # so a persistent relay problem is visible in the log without a line per
+        # poll; recovery is noted below. Re-poll with capped backoff.
+        if [[ "$NET_OK" -eq 1 ]]; then
+            cp_log "poll: relay unreachable (no response) - backing off and retrying; will note when it recovers"
+            NET_OK=0
+        fi
         cp_nap "$BACKOFF"
         BACKOFF=$(( BACKOFF < 30 ? BACKOFF * 2 : 30 ))
         continue
     fi
+
+    # Got a valid, non-taken response: note recovery of either condition once.
+    [[ "$NET_OK" -ne 1 ]] && { cp_log "poll: relay reachable again"; NET_OK=1; }
+    [[ "$OWN_OK" -ne 1 ]] && { cp_log "poll: Show ID ownership resolved - polling normally"; OWN_OK=1; }
     BACKOFF=1
+
+    # Player-side pause (defence-in-depth). The relay already refuses visitor
+    # presses while paused, so it normally returns nothing here; but if a buggy
+    # or compromised relay ever handed us an id while the operator has the show
+    # paused, we refuse to run it. Pause state comes from the config file, synced
+    # above - independent of the relay.
+    if [[ "${PAUSED:-false}" == "true" ]]; then
+        [[ -n "$RESP" && "$RESP" != "[]" ]] && cp_log "dispatch: show is paused - ignoring relay commands"
+        cp_nap "$INTERVAL_SEC"; continue
+    fi
 
     # Reap finished workers before applying the concurrency cap.
     if (( ${#WORKER_PIDS[@]} > 0 )); then

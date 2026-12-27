@@ -110,7 +110,14 @@ $fold = [
   #cpWrap .cp-cmd-body{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px 14px; align-items:end}
   #cpWrap .cp-fld{display:flex; flex-direction:column; gap:4px; min-width:0}
   #cpWrap .cp-fld-wide{grid-column:1 / -1}
-  #cpWrap .cp-flab{font-size:.68rem; letter-spacing:.04em; text-transform:uppercase; color:var(--cp-muted); font-weight:700; cursor:help}
+  #cpWrap .cp-flab{font-size:.68rem; letter-spacing:.04em; text-transform:uppercase; color:var(--cp-muted); font-weight:700}
+  /* Tap-to-reveal field help: a title tooltip is invisible on touch, so every
+     help also gets a tappable (i) that toggles a readable note (works on touch,
+     mouse and keyboard). */
+  #cpWrap .cp-help{display:inline-flex; align-items:center; justify-content:center; width:1.1em; height:1.1em; margin-left:.3em; padding:0; border:0; border-radius:50%; background:var(--cp-muted); color:#fff; font-size:.9em; line-height:1; cursor:pointer; vertical-align:middle}
+  #cpWrap .cp-help:focus-visible{outline:2px solid var(--cp-accent, #0d6efd); outline-offset:1px}
+  #cpWrap .cp-help-text{display:block; margin-top:3px; font-size:.72rem; line-height:1.35; color:var(--cp-muted); text-transform:none; letter-spacing:normal; font-weight:400}
+  #cpWrap .cp-help-text[hidden]{display:none}
   #cpWrap .cp-imgwrap{display:flex; align-items:center; gap:7px; flex-wrap:wrap}
   #cpWrap .f-imgprev{width:34px;height:34px;object-fit:contain;border-radius:6px}
   #cpWrap .f-schedbtn.on{border-color:var(--cp-brand); color:var(--cp-brand)}
@@ -262,16 +269,20 @@ $fold = [
         $tipCtrlDay  = 'The most presses one visitor can make on a single control per night. Lets them spread presses across controls but not spam just one. 0 turns it off.';
       ?>
       <div class="cp-grid2 mt-2">
-        <div><label class="form-label fw-semibold small mb-1" for="vlCooldown" title="<?= $h($tipCooldown) ?>">Seconds between a visitor&rsquo;s own presses</label>
-          <input type="number" class="form-control" id="vlCooldown" name="vlCooldown" min="0" max="86400" value="<?= $h($vlCooldown) ?>" title="<?= $h($tipCooldown) ?>"></div>
-        <div><label class="form-label fw-semibold small mb-1" for="vlCap" title="<?= $h($tipCap) ?>">Max presses per visitor per hour</label>
-          <input type="number" class="form-control" id="vlCap" name="vlCap" min="0" max="100000" value="<?= $h($vlCap) ?>" title="<?= $h($tipCap) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlCooldown">Seconds between a visitor&rsquo;s own presses <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="<?= $h($tipCooldown) ?>">&#9432;</button></label>
+          <span class="cp-help-text" hidden><?= $h($tipCooldown) ?></span>
+          <input type="number" class="form-control" id="vlCooldown" name="vlCooldown" min="0" max="86400" value="<?= $h($vlCooldown) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlCap">Max presses per visitor per hour <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="<?= $h($tipCap) ?>">&#9432;</button></label>
+          <span class="cp-help-text" hidden><?= $h($tipCap) ?></span>
+          <input type="number" class="form-control" id="vlCap" name="vlCap" min="0" max="100000" value="<?= $h($vlCap) ?>"></div>
       </div>
       <div class="cp-grid2 mt-2">
-        <div><label class="form-label fw-semibold small mb-1" for="vlDaily" title="<?= $h($tipDaily) ?>">Max presses per visitor per night <span class="cp-muted fw-normal">&mdash; 0 = off</span></label>
-          <input type="number" class="form-control" id="vlDaily" name="vlDaily" min="0" max="100000" value="<?= $h($vlDaily) ?>" title="<?= $h($tipDaily) ?>"></div>
-        <div><label class="form-label fw-semibold small mb-1" for="vlControlDaily" title="<?= $h($tipCtrlDay) ?>">Max per visitor, per control, per night <span class="cp-muted fw-normal">&mdash; 0 = off</span></label>
-          <input type="number" class="form-control" id="vlControlDaily" name="vlControlDaily" min="0" max="100000" value="<?= $h($vlCtrlDay) ?>" title="<?= $h($tipCtrlDay) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlDaily">Max presses per visitor per night <span class="cp-muted fw-normal">&mdash; 0 = off</span> <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="<?= $h($tipDaily) ?>">&#9432;</button></label>
+          <span class="cp-help-text" hidden><?= $h($tipDaily) ?></span>
+          <input type="number" class="form-control" id="vlDaily" name="vlDaily" min="0" max="100000" value="<?= $h($vlDaily) ?>"></div>
+        <div><label class="form-label fw-semibold small mb-1" for="vlControlDaily">Max per visitor, per control, per night <span class="cp-muted fw-normal">&mdash; 0 = off</span> <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="<?= $h($tipCtrlDay) ?>">&#9432;</button></label>
+          <span class="cp-help-text" hidden><?= $h($tipCtrlDay) ?></span>
+          <input type="number" class="form-control" id="vlControlDaily" name="vlControlDaily" min="0" max="100000" value="<?= $h($vlCtrlDay) ?>"></div>
       </div>
       <p class="cp-sub mt-2 mb-0">The per-night budgets reset each day in your <strong>Show time zone</strong> (set under Exposed commands).</p>
     </div></details>
@@ -482,7 +493,10 @@ function cpRefreshCmdSelects(){
 // the wiring keep working.
 const CP_FLD = (cls, labelHtml, controlHtml, help) =>
   '<div class="cp-fld ' + cls + '">'
-  + '<span class="cp-flab"' + (help ? ' title="' + help + '"' : '') + '>' + labelHtml + '</span>'
+  + '<span class="cp-flab">' + labelHtml
+  + (help ? ' <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="' + help + '">&#9432;</button>' : '')
+  + '</span>'
+  + (help ? '<span class="cp-help-text" hidden>' + help + '</span>' : '')
   + controlHtml + '</div>';
 function cpRow(c = {}) {
   const card = document.createElement('div');
@@ -680,6 +694,20 @@ function cpSchedPopEl(){
   document.addEventListener('mousedown', (e)=>{ if(_cpSchedPop && _cpSchedPop.style.display!=='none' && !_cpSchedPop.contains(e.target) && e.target!==_cpSchedBtn) cpSchedClose(); });
   _cpSchedPop=p; return p;
 }
+
+// Tap-to-reveal field help: a (i) button toggles the readable note next to it,
+// so help is reachable on touch (where a title tooltip never shows) as well as
+// by mouse and keyboard. Delegated so it covers dynamically-added command rows.
+document.addEventListener('click', function(e){
+  var b = e.target.closest && e.target.closest('.cp-help'); if(!b) return;
+  e.preventDefault();
+  var host = b.closest('.cp-fld') || b.parentElement.parentElement || b.parentElement;
+  var t = host && host.querySelector('.cp-help-text'); if(!t) return;
+  var show = t.hasAttribute('hidden');
+  if(show){ t.removeAttribute('hidden'); } else { t.setAttribute('hidden',''); }
+  b.setAttribute('aria-expanded', show ? 'true' : 'false');
+});
+
 function cpSchedOpen(tr, btn){
   const p=cpSchedPopEl(); _cpSchedRow=tr; _cpSchedBtn=btn;
   const sch=cpSchedRead(tr)||{}; const days=sch.days||[];
