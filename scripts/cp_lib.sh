@@ -5,7 +5,11 @@
 CP_MEDIA_DIR="${MEDIADIR:-/home/fpp/media}"
 CP_CFG_DIR="${CP_MEDIA_DIR}/plugindata/fpp-CrowdPlay"
 CP_CFG_FILE="${CP_CFG_DIR}/crowdplay.json"
-CP_STATE_DIR="${CP_MEDIA_DIR}/plugins/fpp-CrowdPlay/state"
+# Runtime state (pid/lock/enabled flag/poll response/show-key header). Lives
+# under plugindata, NOT the plugin folder: FPP deletes the plugin folder on every
+# update/reinstall, which would strand the show-key header and drop the enabled
+# flag mid-show. plugindata survives updates (§14.9).
+CP_STATE_DIR="${CP_MEDIA_DIR}/plugindata/fpp-CrowdPlay/state"
 CP_LOG_FILE="${CP_MEDIA_DIR}/logs/plugin-fpp-CrowdPlay.log"
 
 # Path to the persistent, mode-600 auth-header file holding the private show
@@ -68,12 +72,24 @@ cp_ensure_dirs() {
 # can always stop it. setsid gives the daemon its own process group, so Stop can
 # signal the daemon together with any in-flight cp_exec workers.
 
-# cp_daemon_running -> 0 if the poll daemon is alive
+# cp_pid_is_ours <pid> -> 0 if that live PID is really our poll loop, not an
+# unrelated process that reused the number after a reboot/power cut. We check the
+# process's own /proc/<pid>/cmdline, so a stale poll.pid can never make Start
+# think a loop is running, nor make Stop/preStop/uninstall signal someone else's
+# process (FPP runs those as root).
+cp_pid_is_ours() {
+    local pid="$1" cl
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    cl="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" || return 1
+    [[ "$cl" == *cp_poll.sh* ]]
+}
+
+# cp_daemon_running -> 0 if OUR poll daemon is alive (PID exists AND is ours)
 cp_daemon_running() {
     local pid
     [[ -f "$CP_PID_FILE" ]] || return 1
     pid="$(cat "$CP_PID_FILE" 2>/dev/null)"
-    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && cp_pid_is_ours "$pid"
 }
 
 # cp_start_daemon -> launch the poll loop as fpp (idempotent)
@@ -114,12 +130,18 @@ cp_stop_daemon() {
     fi
     pid="$(cat "$CP_PID_FILE" 2>/dev/null)"
     rm -f "$CP_PID_FILE"
-    if [[ ! "$pid" =~ ^[0-9]+$ ]]; then
+    if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! cp_pid_is_ours "$pid"; then
+        # Stale or reused PID (e.g. a leftover poll.pid after a power cut): never
+        # signal a process we can't confirm is our own loop - FPP runs Stop as
+        # root, so signalling the wrong PID/group could hit anything. Just drop
+        # the stale state. Our workers share the loop's lifetime and its bounded
+        # durationSec sleep, so none outlive this.
+        cp_log "stop: pid=${pid:-<none>} is not our poll loop (stale); not signalling"
         cp_keyfile_cleanup
         return 0
     fi
-    # Ask the whole group to stop now (unconditional: catches orphaned workers
-    # even if the loop leader has already died).
+    # Ask the whole group to stop now (catches the loop's own workers, which share
+    # its process group). Confirmed ours above, so this can't hit another process.
     kill -TERM "-${pid}" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
     cp_log "stop: signalled poll daemon group pid=$pid"
     if [[ "$mode" == "async" ]]; then
@@ -173,17 +195,20 @@ cp_showkey() { cp_cfg '.showKey'; }
 # Sends ONLY what the relay needs to queue/gate/render - never fppCommand/args
 # (those stay local; the relay never sees the raw FPP command).
 cp_relay_register() {
-    local relay show lic skey payload jqerr resp
-    relay="$(cp_relay)"; show="$(cp_show)"; lic="$(cp_license)"; skey="$(cp_showkey)"
+    local relay show skey payload jqerr resp
+    relay="$(cp_relay)"; show="$(cp_show)"; skey="$(cp_showkey)"
     [[ -n "$relay" && -n "$show" ]] || { cp_log "register: relayUrl/showId not set"; return 1; }
     # Build the registration payload. IMPORTANT: use explicit "{key: .field}"
     # form - jq 1.6 (shipped with FPP) does NOT accept the "{field}" object
     # shorthand and fails to compile the whole program, producing no output.
     # Capture jq's stderr so a failure says WHY instead of a vague message.
     jqerr="$(mktemp 2>/dev/null)"
-    payload="$(jq -c --arg show "$show" --arg lic "$lic" \
+    # The license key is read straight from the config FILE inside jq (never
+    # passed as --arg), and the payload is piped to curl with --data-binary @-
+    # below, so the key never appears in any process's argv (ps) - §14.4.
+    payload="$(jq -c --arg show "$show" \
         '{show: $show,
-          licenseKey: $lic,
+          licenseKey: (.licenseKey // ""),
           location: ( (.location // {}) as $loc
                       | if $loc.enabled then
                           { enabled: true, lat: $loc.lat, lon: $loc.lon,
@@ -215,9 +240,9 @@ cp_relay_register() {
     fi
     [[ -n "$jqerr" ]] && rm -f "$jqerr"
     local hdr; hdr="$(cp_keyfile "$skey")"
-    resp="$(curl -sS --max-time 15 -X POST "${relay}/api/register" \
+    resp="$(printf '%s' "$payload" | curl -sS --max-time 15 -X POST "${relay}/api/register" \
         -H 'Content-Type: application/json' -H @"$hdr" \
-        -d "$payload" 2>/dev/null)"
+        --data-binary @- 2>/dev/null)"
     cp_log "register: -> ${resp:-<no response>}"
     # Report whether the relay actually accepted the config, so callers (e.g.
     # save.php) can tell the user the settings synced vs. need a retry. The

@@ -1,10 +1,11 @@
 #!/bin/bash
 # CrowdPlay outbound poll daemon. Runs as the fpp user (see cp_start_daemon).
 #
-# Registers this show's command catalog + location config with the relay, holds
-# an outbound long-poll to /api/poll, and dispatches returned command ids to
-# cp_exec.sh (which re-checks the local allowlist). The player never accepts an
-# inbound connection.
+# Registers this show's command catalog + location config with the relay, then
+# short-polls /api/poll on an interval (hold=0, so the relay answers at once and
+# its Durable Object can idle between polls), and dispatches returned command ids
+# to cp_exec.sh (which re-checks the local allowlist). The player never accepts
+# an inbound connection.
 #
 # The player enforces its OWN limits so a misbehaving or compromised relay can
 # never make it fork unbounded work: a per-command local cooldown and a cap on

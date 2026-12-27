@@ -982,7 +982,11 @@ async function cpLoadPresets(){
   }catch(e){}
 }
 
-function cpEsc(s){ const d=document.createElement('div'); d.textContent=(s==null?'':s); return d.innerHTML; }
+// Escape for HTML, INCLUDING quotes, so a value is safe in an attribute as well
+// as in element text (the old textContent->innerHTML trick left " and ' raw).
+function cpEsc(s){ return (s==null?'':String(s)).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+// A relay visitor hash is a SHA-256 hex digest. Treat anything else as hostile.
+function cpIsHash(h){ return typeof h==='string' && /^[0-9a-f]{64}$/i.test(h); }
 async function cpLoadCounts(){
   const el=document.getElementById('cpStats'); el.textContent='Loading…';
   try{
@@ -1022,25 +1026,39 @@ async function cpLoadModeration(){
   try{
     const r=await fetch(cpUrl('moderation.php'),{cache:'no-store'});
     const d=await r.json();
+    el.textContent='';
     if(d.error){
-      el.innerHTML='<span class="cp-muted">'+(d.error==='not-configured'?'Set a Show name and Save first.':d.error==='relay-unreachable'?'Couldn’t reach the relay — run Start to sync, then retry.':cpEsc(d.error))+'</span>';
-      return;
+      const s=document.createElement('span'); s.className='cp-muted';
+      s.textContent = d.error==='not-configured'?'Set a Show name and Save first.'
+        : d.error==='relay-unreachable'?'Couldn’t reach the relay — run Start to sync, then retry.'
+        : String(d.error);
+      el.appendChild(s); return;
     }
     const heavy=d.heavy||[], blocked=d.blocked||[];
-    const blockedSet={}; blocked.forEach(b=>blockedSet[b.hash]=true);
-    let html='<div class="mb-1">Most active visitors (last hour)</div>';
-    if(!heavy.length){ html+='<div class="cp-muted mb-2">No visitor activity in the last hour.</div>'; }
-    else{ html+='<ul class="list-unstyled mb-2">';
-      heavy.forEach(v=>{ const isB=!!blockedSet[v.hash];
-        html+='<li class="d-flex align-items-center gap-2 py-1"><code>'+cpEsc(v.label)+'…</code>'
-          +'<span class="cp-muted">'+(v.count|0)+' press'+((v.count|0)===1?'':'es')+'</span>'
-          +'<button type="button" class="btn btn-sm '+(isB?'btn-outline-success':'btn-outline-danger')+' ms-auto" data-h="'+cpEsc(v.hash)+'" data-a="'+(isB?'unblock':'block')+'" onclick="cpBlock(this)">'+(isB?'Unblock':'Block')+'</button></li>'; });
-      html+='</ul>'; }
+    const blockedSet={}; blocked.forEach(b=>{ if(cpIsHash(b.hash)) blockedSet[b.hash]=true; });
+    // Build every row with DOM nodes (textContent/dataset), never innerHTML, so
+    // nothing the relay returns can become markup or script in the FPP page. Any
+    // entry without a clean 64-hex hash is dropped.
+    function cpModRow(v, forceBlocked){
+      if(!cpIsHash(v.hash)) return null;
+      const isB=forceBlocked||!!blockedSet[v.hash];
+      const li=document.createElement('li'); li.className='d-flex align-items-center gap-2 py-1';
+      const code=document.createElement('code'); code.textContent=(v.label!=null?String(v.label):'')+'…'; li.appendChild(code);
+      if(v.count!=null){ const sp=document.createElement('span'); sp.className='cp-muted'; const n=v.count|0; sp.textContent=n+' press'+(n===1?'':'es'); li.appendChild(sp); }
+      const btn=document.createElement('button'); btn.type='button';
+      btn.className='btn btn-sm '+(isB?'btn-outline-success':'btn-outline-danger')+' ms-auto';
+      btn.dataset.h=v.hash; btn.dataset.a=isB?'unblock':'block'; btn.textContent=isB?'Unblock':'Block';
+      btn.addEventListener('click',function(){ cpBlock(btn); });
+      li.appendChild(btn); return li;
+    }
+    const h1=document.createElement('div'); h1.className='mb-1'; h1.textContent='Most active visitors (last hour)'; el.appendChild(h1);
+    if(!heavy.length){ const m=document.createElement('div'); m.className='cp-muted mb-2'; m.textContent='No visitor activity in the last hour.'; el.appendChild(m); }
+    else{ const ul=document.createElement('ul'); ul.className='list-unstyled mb-2';
+      heavy.forEach(v=>{ const li=cpModRow(v,false); if(li) ul.appendChild(li); }); el.appendChild(ul); }
     const extra=blocked.filter(b=>!heavy.some(h=>h.hash===b.hash));
-    if(extra.length){ html+='<div class="mb-1 mt-2">Blocked (quiet now)</div><ul class="list-unstyled mb-0">';
-      extra.forEach(b=>{ html+='<li class="d-flex align-items-center gap-2 py-1"><code>'+cpEsc(b.label)+'…</code><button type="button" class="btn btn-sm btn-outline-success ms-auto" data-h="'+cpEsc(b.hash)+'" data-a="unblock" onclick="cpBlock(this)">Unblock</button></li>'; });
-      html+='</ul>'; }
-    el.innerHTML=html;
+    if(extra.length){ const h2=document.createElement('div'); h2.className='mb-1 mt-2'; h2.textContent='Blocked (quiet now)'; el.appendChild(h2);
+      const ul=document.createElement('ul'); ul.className='list-unstyled mb-0';
+      extra.forEach(b=>{ const li=cpModRow(b,true); if(li) ul.appendChild(li); }); el.appendChild(ul); }
   }catch(e){ el.textContent='Could not load moderation.'; }
 }
 async function cpBlock(btn){

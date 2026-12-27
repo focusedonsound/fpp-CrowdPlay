@@ -3,7 +3,7 @@ set -uo pipefail
 
 PLUGIN_ID="CrowdPlay"
 MEDIA_DIR="/home/fpp/media"
-STATE_DIR="${MEDIA_DIR}/plugins/fpp-CrowdPlay/state"
+STATE_DIR="${MEDIA_DIR}/plugindata/fpp-CrowdPlay/state"
 
 log() { echo "[$PLUGIN_ID] $*"; }
 
@@ -24,9 +24,11 @@ else
 fi
 log "Stopped poll daemon."
 
-# Remove the persistent key-header file so the show key isn't left on disk
-# outside plugindata (which we intentionally keep).
-rm -f "${STATE_DIR}/showkey.hdr"
+# Remove the whole runtime-state dir (pid/lock/enabled/poll response and the
+# show-key header). It now lives under plugindata so FPP's plugin-folder delete
+# no longer clears it - we must. crowdplay.json and counts.json sit in
+# plugindata/fpp-CrowdPlay/ (the parent, not state/) and are left intact.
+rm -rf "${STATE_DIR}"
 
 # The CrowdPlay - Start/Stop commands are defined in commands/descriptions.json,
 # which fppd only reads at its own startup. This script is the only code that runs

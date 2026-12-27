@@ -20,8 +20,8 @@ Snowball Fight reuses almost all of CrowdPlay's existing plumbing:
   state holder. It becomes the **game server**.
 - **Widget / iframe** — becomes the game controller (aim UI).
 - **Turnstile, rate-limit, hourly cap, geofence/location gate** — reused as-is.
-- **EncoreRadio license server + PayPal** — reused; Snowball Fight is a new **premium
-  SKU** above Personal $5/yr, gated by a feature flag in the plugin.
+- **Existing license-validation path** — reused; Snowball Fight is a new **licensed
+  feature**, gated by a feature flag in the plugin (licensing handled off-plugin).
 
 What's genuinely new: a **match state machine** in the DO, a **WebSocket** channel to
 the widgets (for instant turn handoff), and the FPP-side **Arena Coordinator** that
@@ -220,14 +220,14 @@ Coordinator; it never computes outcomes itself.
 
 ## 8. Tiering
 
-| Tier | Includes |
+| Feature group | Includes |
 |---|---|
-| CrowdPlay Personal ($5/yr) | existing command-triggering |
-| CrowdPlay Premium | Snowball Fight: arena, matchmaking, built-in packs, leaderboard |
-| Character Customization (add-on / top tier) | custom sprite packs + pixel editor |
+| Base command-triggering | existing command-triggering |
+| Snowball Fight (licensed) | arena, matchmaking, built-in packs, leaderboard |
+| Character Customization (licensed add-on) | custom sprite packs + pixel editor |
 
-All on the existing EncoreRadio license server + PayPal path — new SKUs + a feature
-flag in the plugin.
+All gated by a feature flag in the plugin; licensing is validated off-plugin on
+the existing license server. No pricing or payment lives in the plugin or repo.
 
 ## 9. Phasing
 
@@ -250,7 +250,7 @@ flag in the plugin.
 3. **Addressing** — route by global channel vs. (model, pixel-index); likely hybrid.
 4. **Arena freshness** — re-import `virtualdisplaymap` on sequence upload, or a
    "re-import layout" button; warn if the map hash changed.
-5. **Pricing** — set the Premium / add-on price points.
+5. **Licensing** — decide which features require a license (handled off-plugin).
 
 ---
 

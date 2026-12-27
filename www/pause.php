@@ -41,10 +41,14 @@ if (isset($_POST['to'])) {
 }
 $cfg['paused'] = $paused;
 
-// Atomic write (mode 600, temp-then-rename), matching save.php.
+// Atomic write (mode 600, temp-then-rename), matching save.php. Encode first and
+// bail on failure so a bad encode can never replace the config with a 0-byte file.
+$json = json_encode($cfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+if ($json === false || $json === '' || $json[0] !== '{')
+  cpOut(false, ["message" => "Could not save: config could not be encoded; left unchanged."]);
 $tmp = $configFile . ".tmp";
-if (@file_put_contents($tmp, json_encode($cfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) === false)
-  cpOut(false, ["message" => "Could not write config."]);
+$w = @file_put_contents($tmp, $json, LOCK_EX);
+if ($w === false || $w < strlen($json)) { @unlink($tmp); cpOut(false, ["message" => "Could not write config."]); }
 @chmod($tmp, 0600);
 if (!@rename($tmp, $configFile)) { @unlink($tmp); cpOut(false, ["message" => "Could not save config."]); }
 

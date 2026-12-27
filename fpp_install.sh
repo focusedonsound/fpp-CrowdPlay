@@ -9,7 +9,10 @@ PLUGINDIR="${PLUGINDIR:-}"
 
 MEDIA_DIR="/home/fpp/media"
 CFG_DIR="${MEDIA_DIR}/plugindata/fpp-CrowdPlay"
-STATE_DIR="${MEDIA_DIR}/plugins/fpp-CrowdPlay/state"
+# Runtime state lives under plugindata (NOT the plugin folder) so it survives an
+# update/reinstall, which deletes and recreates the plugin folder. Matches
+# scripts/cp_lib.sh CP_STATE_DIR.
+STATE_DIR="${MEDIA_DIR}/plugindata/fpp-CrowdPlay/state"
 LOG_DIR="${MEDIA_DIR}/logs"
 PLUGIN_SELF_DIR="${MEDIA_DIR}/plugins/fpp-CrowdPlay"
 
@@ -38,6 +41,28 @@ ensure_dir "$STATE_DIR"
 ensure_dir "$LOG_DIR"
 chmod 755 "$CFG_DIR" 2>/dev/null || true
 
+# The state dir now persists across updates (it's under plugindata), so a stale
+# poll.pid / poll.lock / poll.resp from the pre-update daemon can survive. FPP's
+# preStop already stopped that daemon, so clear only those transient runtime
+# files here - the 'enabled' flag, show-key header and counts.json are kept so an
+# update never stops a running show or loses settings.
+rm -f "${STATE_DIR}/poll.pid" "${STATE_DIR}/poll.lock" "${STATE_DIR}/poll.resp" 2>/dev/null || true
+
+# One-time migration from the old state location (plugin folder) to plugindata.
+# Carry over the 'enabled' flag so updating from an older version doesn't silently
+# stop a running show; everything else there is transient (the show-key header is
+# re-derived from config on the next start).
+OLD_STATE_DIR="${MEDIA_DIR}/plugins/fpp-CrowdPlay/state"
+if [[ -d "$OLD_STATE_DIR" && "$OLD_STATE_DIR" != "$STATE_DIR" ]]; then
+  [[ -f "$OLD_STATE_DIR/enabled" && ! -f "$STATE_DIR/enabled" ]] && cp -f "$OLD_STATE_DIR/enabled" "$STATE_DIR/enabled" 2>/dev/null || true
+  rm -rf "$OLD_STATE_DIR" 2>/dev/null || true
+  log "Migrated runtime state from the plugin folder to plugindata."
+fi
+
+if [[ "${FPP_PLUGIN_REINSTALL:-0}" == "1" ]]; then
+  log "Reinstall/update detected - keeping existing settings, show key and enabled state in plugindata."
+fi
+
 # Seed a default config on first install (never overwrite an existing one).
 #
 # CrowdPlay uses one hosted relay for everyone; the plugin defaults to it at
@@ -49,12 +74,13 @@ chmod 755 "$CFG_DIR" 2>/dev/null || true
 #     nobody who sees your public Show ID can hijack, drain, or overwrite it.
 CFG_FILE="${CFG_DIR}/crowdplay.json"
 if [[ ! -f "$CFG_FILE" ]]; then
-  # Friendly, collision-resistant Show ID: sanitized hostname + random suffix.
-  GEN_HOST="$(hostname 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-' | sed 's/^-*//;s/-*$//' | cut -c1-24)"
-  [[ -n "$GEN_HOST" ]] || GEN_HOST="show"
-  RAND6="$(openssl rand -hex 3 2>/dev/null || head -c3 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  # Collision-resistant Show ID with NOTHING taken from the player: the hostname
+  # can contain a family name or address, and the Show ID is public (it appears
+  # in the embed URL and QR code). Use "show-" + random, matching save.php. The
+  # operator can set a friendlier name in the settings page. (§14.3)
+  RAND6="$(openssl rand -hex 4 2>/dev/null || head -c4 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   SHOW_KEY="$(openssl rand -hex 16 2>/dev/null || head -c16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-  SHOW_ID="${GEN_HOST}-${RAND6}"
+  SHOW_ID="show-${RAND6}"
 
   cat > "$CFG_FILE" <<JSON
 {

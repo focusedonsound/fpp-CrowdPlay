@@ -17,7 +17,7 @@ $show  = (string)($cfg['showId'] ?? '');
 $key   = (string)($cfg['showKey'] ?? '');
 if ($relay === '' || $show === '') { echo json_encode(["error" => "not-configured"]); exit; }
 
-// One relay call (GET or POST JSON), returning [body, httpCode]. Mirrors stats.php.
+// One relay call (GET or POST JSON), returning [body, httpCode].
 function cpRelayCall(string $method, string $url, string $key, ?string $payload): array {
   if (function_exists('curl_init')) {
     $ch = curl_init($url);
@@ -50,6 +50,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 } else {
   $url = $relay . "/api/show/" . rawurlencode($show) . "/moderation";
   [$body, $code] = cpRelayCall('GET', $url, $key, null);
+  // Defense in depth: drop any heavy/blocked entry whose hash isn't a clean
+  // 64-hex SHA-256 digest, so a buggy or compromised relay can never push an odd
+  // value into the settings page (the browser also re-checks before rendering).
+  if (is_string($body) && $body !== '') {
+    $j = json_decode($body, true);
+    if (is_array($j)) {
+      foreach (['heavy', 'blocked'] as $kk) {
+        if (isset($j[$kk]) && is_array($j[$kk])) {
+          $j[$kk] = array_values(array_filter($j[$kk], function ($e) {
+            return is_array($e) && isset($e['hash']) && is_string($e['hash'])
+              && preg_match('/^[0-9a-f]{64}$/i', $e['hash']);
+          }));
+        }
+      }
+      $re = json_encode($j);
+      if ($re !== false) $body = $re;
+    }
+  }
 }
 
 if ($body === false || $body === null || $body === '') { echo json_encode(["error" => "relay-unreachable"]); exit; }
