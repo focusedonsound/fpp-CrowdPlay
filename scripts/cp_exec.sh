@@ -52,10 +52,18 @@ fi
 # Build the FPP command payload: {"command": <name>, "args": [ ... ]}
 PAYLOAD="$(jq -cn --arg c "$FPP_COMMAND" --argjson a "$ARGS_JSON" '{command:$c, args:$a}')"
 
-RESP="$(curl -sS --max-time 10 -X POST "$API" -H 'Content-Type: application/json' -d "$PAYLOAD" 2>/dev/null)"
+# FPP answers a command it can't run (deleted preset, renamed command, fppd down)
+# with an HTTP error, so the status decides whether it ran - not just curl.
+RESP="$(curl -sS --max-time 10 -X POST "$API" -H 'Content-Type: application/json' \
+    -w '\n%{http_code}' -d "$PAYLOAD" 2>/dev/null)"
 RC=$?
-if [[ $RC -ne 0 ]]; then
-    cp_log "exec: id='$CMD_ID' cmd='$FPP_COMMAND' FAILED (curl rc=$RC)"
+HTTP="${RESP##*$'\n'}"; RESP="${RESP%$'\n'*}"
+if [[ $RC -ne 0 || ! "$HTTP" =~ ^2 ]]; then
+    if [[ $RC -ne 0 ]]; then WHY="FPP did not answer (curl error $RC)"
+    else WHY="FPP answered: $(tr '\n' ' ' <<<"${RESP:-no message}" | head -c 200)(HTTP $HTTP)"; fi
+    cp_log "exec: id='$CMD_ID' cmd='$FPP_COMMAND'${PRESET:+ preset='$PRESET'} FAILED - $WHY"
+    if [[ "$TEST" -eq 1 ]]; then echo "$WHY"      # shown on the settings page
+    else cp_relay_complete "$CMD_ID"; fi          # nothing ran: free the lane, don't count it
     exit 1
 fi
 cp_log "exec: id='$CMD_ID' cmd='$FPP_COMMAND' -> ${RESP:-ok}"
@@ -79,8 +87,5 @@ DURATION="$(jq -r '.durationSec // 0' <<<"$ENTRY")"
 if [[ "$DURATION" =~ ^[0-9]+$ && "$DURATION" -gt 0 ]]; then
     sleep "$DURATION"
     cp_log "exec: id='$CMD_ID' held ${DURATION}s"
-    # TODO: if the command has a paired Stop mapping, issue it here too.
 fi
 cp_relay_complete "$CMD_ID"
-# TODO(early-release): when durationSec==0, optionally poll /api/effects to
-# release the lane the moment a self-terminating effect actually ends.

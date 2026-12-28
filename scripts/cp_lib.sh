@@ -210,7 +210,7 @@ cp_cfg() {
 }
 
 # cp_local_fpp_api -> the local FPP command endpoint
-cp_local_fpp_api() { cp_cfg '.fppApi' 'http://127.0.0.1/api/command'; }
+cp_local_fpp_api() { printf '%s' 'http://127.0.0.1/api/command'; }
 
 # Relay coordinates.
 # The relay is hosted for everyone; when the config leaves relayUrl blank (the

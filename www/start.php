@@ -1,11 +1,8 @@
 <?php
 // "Start now" endpoint for the CrowdPlay settings page.
 //
-// Runs commands/cp_cmd_start.sh DIRECTLY (as the web UI's fpp user) so the
-// button works immediately after install - before fppd has restarted and
-// registered the "CrowdPlay - Start" FPP Command. That Command still exists for
-// scheduling a start before your show; this endpoint just backs the UI button so
-// a brand-new install doesn't look broken while the restart banner is pending.
+// Runs the same script as the "CrowdPlay - Start" FPP Command, directly as the web
+// UI's fpp user, so the page gets the script's own error if it can't start.
 header('Content-Type: application/json');
 
 // FPP has no login by default, so a state-changing action must never run on a
@@ -27,8 +24,7 @@ if (!is_file($script)) {
 
 $out = [];
 $rc = 1;
-// cp_cmd_start.sh nohups the poll daemon (output redirected to the plugin log)
-// and returns at once; </dev/null keeps PHP's exec from waiting on any fd.
+// cp_cmd_start.sh starts the poll loop detached and returns at once; </dev/null keeps PHP's exec from waiting on any fd.
 exec('bash ' . escapeshellarg($script) . ' </dev/null 2>&1', $out, $rc);
 
 if ($rc === 0) {

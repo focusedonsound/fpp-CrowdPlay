@@ -37,15 +37,17 @@ setlocale(LC_CTYPE, 'C.UTF-8', 'en_US.UTF-8');
 // Run it and capture the real exit code (0 = ran; 1 = not allow-listed / failed;
 // 2 = bad id; 124 = timed out). cp_exec logs detail to the plugin log.
 $cmd = "timeout 15 /bin/bash " . escapeshellarg($script) . " --test " . escapeshellarg($id)
-     . " >/dev/null 2>&1; echo CPRC:$?";
+     . " 2>/dev/null; echo CPRC:$?";
 $out = @shell_exec($cmd);
 $rc = (is_string($out) && preg_match('/CPRC:(\d+)/', $out, $m)) ? (int)$m[1] : 1;
+
+$why = trim((string)preg_replace('/CPRC:\d+\s*$/', '', (string)$out));   // why FPP refused it
 
 if ($rc === 0) {
   echo json_encode(["ok" => true, "ran" => $id]);
 } else {
   $msg = ($rc === 1 || $rc === 2)
-    ? "FPP didn't run it — see plugin-fpp-CrowdPlay.log for the reason."
+    ? "Nothing ran. " . ($why !== '' ? $why : "See plugin-fpp-CrowdPlay.log for the reason.")
     : "Test timed out — is FPPD running?";
   echo json_encode(["ok" => false, "message" => $msg]);
 }

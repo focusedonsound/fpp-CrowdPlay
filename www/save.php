@@ -52,7 +52,6 @@ function cpDefaultConfig() {
     "showId" => "",
     "showKey" => "",
     "licenseKey" => "",
-    "fppApi" => "http://127.0.0.1/api/command",
     "poll" => ["intervalSec" => 3],
     "commands" => [],
     "location" => ["enabled" => false, "lat" => null, "lon" => null,
@@ -68,7 +67,6 @@ function cpDefaultConfig() {
                    "paused" => "", "viewerDailyCap" => "", "viewerControlDailyCap" => ""],
     "showTz" => "",
     "widget" => ["buttonColor" => "", "textColor" => "", "headline" => "", "hideBadge" => false],
-    "ui" => ["onboardingSeen" => false, "onboardingTourEnabled" => true],
   ];
 }
 
@@ -96,18 +94,25 @@ if (file_exists($configFile)) {
 // is preserved by the config load above.
 if (isset($_POST['showId']))     $cfg['showId']     = cpClean(trim($_POST['showId']));
 if (isset($_POST['licenseKey'])) $cfg['licenseKey'] = cpClean(trim($_POST['licenseKey']));
-if (isset($_POST['fppApi']) && trim($_POST['fppApi']) !== '')
-  $cfg['fppApi'] = cpClean(trim($_POST['fppApi']));
 if (isset($_POST['intervalSec'])) {
   $iv = (int)$_POST['intervalSec'];
   $cfg['poll']['intervalSec'] = ($iv >= 1 && $iv <= 30) ? $iv : 3;
 }
-unset($cfg['poll']['mode'], $cfg['poll']['holdSec']);   // unused, left by older versions
+unset($cfg['poll']['mode'], $cfg['poll']['holdSec'], $cfg['fppApi'], $cfg['ui']);   // unused, left by older versions
 
 // ---- Location gate ----
 $cfg['location']['enabled']  = !empty($_POST['locEnabled']);
-if (isset($_POST['locLat']) && $_POST['locLat'] !== '') $cfg['location']['lat'] = (float)$_POST['locLat'];
-if (isset($_POST['locLon']) && $_POST['locLon'] !== '') $cfg['location']['lon'] = (float)$_POST['locLon'];
+// An emptied box removes the saved coordinate (it may be a home address).
+foreach (['lat' => ['locLat', 90, 'Latitude'], 'lon' => ['locLon', 180, 'Longitude']] as $k => [$field, $max, $name]) {
+  if (!isset($_POST[$field])) continue;
+  $v = trim((string)$_POST[$field]);
+  if ($v !== '' && (!is_numeric($v) || abs((float)$v) > $max))
+    cpRespond(false, "Not saved: $name must be a number between -$max and $max.");
+  $cfg['location'][$k] = ($v === '') ? null : (float)$v;
+}
+// Without coordinates the relay can't measure a distance and lets everyone in.
+if ($cfg['location']['enabled'] && (!isset($cfg['location']['lat']) || !isset($cfg['location']['lon'])))
+  cpRespond(false, "Not saved: location gating is on but has no coordinates. Enter the show's latitude and longitude, or turn location gating off.");
 if (isset($_POST['locRadius']))    $cfg['location']['radiusM']    = max(0, (int)$_POST['locRadius']);
 if (isset($_POST['locTolerance'])) $cfg['location']['toleranceM'] = max(0, (int)$_POST['locTolerance']);
 if (isset($_POST['locOnDenied']))

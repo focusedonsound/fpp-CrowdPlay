@@ -1,7 +1,6 @@
 <?php
 // "Stop" endpoint for the CrowdPlay settings page - runs commands/cp_cmd_stop.sh
-// directly, so the button works even before fppd has registered the FPP Commands.
-// (See start.php for the full rationale.)
+// directly (see start.php).
 header('Content-Type: application/json');
 
 // State-changing (stops the poll daemon), so POST-only - same reasoning as

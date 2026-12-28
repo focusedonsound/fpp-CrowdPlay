@@ -52,7 +52,7 @@
 
 Hosted viewer pages (and Remote Falcon) are fantastic, but they only let visitors *request* or *vote* on whole sequences that queue up and play later. CrowdPlay fills the missing gap: the **fire-now moment**. A visitor taps a button and *right now* an effect plays on a prop, a snow machine kicks on, or your finale rips. You choose the FPP command behind each button, and the button does exactly what that command does.
 
-You embed a button — on your **own website**, your **Remote Falcon** viewer page, anywhere that takes an `<iframe>` — and that's it. Behind the scenes the plugin holds a single **outbound** connection to a hosted relay and pulls down only the commands **you** explicitly allowed. Your show player is **never reachable from the internet** — no port forwarding, no exposed hostname, no tunnel pointing at your box.
+You embed a button — on your **own website**, your **Remote Falcon** viewer page, anywhere that takes an `<iframe>` — and that's it. Behind the scenes the plugin asks a hosted relay for new presses every few seconds (**outbound** only) and runs only the commands **you** explicitly allowed. Your show player is **never reachable from the internet** — no port forwarding, no exposed hostname, no tunnel pointing at your box.
 
 It's built by a Christmas lighting enthusiast, for Christmas lighting enthusiasts: install from the FPP Plugin Manager, name your show, pick the commands to expose, paste one embed snippet, hit Start. Go let the crowd play your show. ⚡
 
@@ -71,7 +71,7 @@ It's built by a Christmas lighting enthusiast, for Christmas lighting enthusiast
 | ⏱️ Smart Rate Limiting | Per-command cooldowns, per-IP burst limits, hourly caps, duplicate suppression |
 | 🤝 Per-Visitor Fair Play | Owner-set per-visitor cooldown + hourly cap (show-wide) so one person can't hog a button |
 | 💬 Custom Messages | Licensed — put the visitor-facing messages (sent, cooling down, fair-play, closed) in your own voice |
-| 🔗 Shared Cooldown Groups | Props that share a machine (fog/bubbles) lock together; every viewer sees the live countdown |
+| 🔗 Shared Lanes | Controls that share a prop or machine (fog/bubbles) can share a lane: their presses run one at a time. Cooldowns are per control, and every viewer sees the live countdown |
 | 📍 Location Gate | Optional — require visitors to be physically near the show (GPS + geofence) |
 | 🛡️ Bot Protection | Optional per-show Cloudflare Turnstile check |
 | 🎨 Themed Widget | Custom button colors, headline, and badge removal (licensed) |
@@ -135,7 +135,7 @@ It's built by a Christmas lighting enthusiast, for Christmas lighting enthusiast
 4. If it passes, the press is **queued** in the show's Durable Object and the visitor sees a live status (queued / in-progress / cooldown countdown).
 5. Your plugin — **short-polling** the relay outbound — pulls the queued command id.
 6. The plugin matches it against your **local allowlist** and runs the real FPP command via `POST /api/command`.
-7. The lights react **live**, the lane is held for the effect's duration, then released so the next press can fire.
+7. The lights react **live**, the lane is held for the duration you set, then released so the next press can fire.
 
 No inbound connection ever reaches your player. The relay can only ever name a command you configured — it can never make your box run something arbitrary.
 
@@ -147,7 +147,7 @@ This is the heart of CrowdPlay, so it's worth being explicit:
 
 - **No port forwarding. No exposed hostname. No tunnel to your box.** The plugin makes *outbound* connections only and waits for work.
 - **Allowlist-enforced locally.** Your player trusts only its own configured command list. The relay sends a command *id*; the plugin maps that id to the real FPP command. A command you didn't configure simply cannot run.
-- **Owned by a private key.** Each show mints a private `showKey` on first claim (trust-on-first-use). Only your player can register/poll/complete for your show; the public Show ID in the embed URL can't be used to take it over.
+- **Owned by a private key.** Each install creates a private `showKey`, and the relay ties the show name to the first key that registers it (trust-on-first-use). Only your player can register/poll/complete for your show; the public Show ID in the embed URL can't be used to take it over.
 - **The relay does the dirty work.** Bot protection, rate limiting, duplicate suppression, and the geofence all run at the edge — abuse is filtered *before* it ever becomes a queued command.
 
 ---
@@ -208,6 +208,7 @@ Want only the people *actually standing at your display* to trigger it? Turn on 
 - The relay checks the distance against your show's coordinates, server-side (haversine).
 - A visitor is allowed when `distance ≤ radius + min(their GPS accuracy, your tolerance)` — it adapts to real-world GPS drift while capping spoofed accuracy claims.
 - Pull your show's center straight from **FPP Settings → Localization** with one click, or enter lat/lon manually.
+- The gate can't be saved without your show's coordinates. Empty both boxes (with the gate off) to remove them.
 - Coordinates are used for the distance check only — they are **not retained**.
 
 ---
@@ -231,7 +232,7 @@ CrowdPlay ships with an **optional per-show Cloudflare Turnstile** check (off by
 
 ## 🗓️ Per-Control Scheduling
 
-*(Licensed)* Limit a control to **specific days and/or hours** — e.g. *"the Snow Machine only runs Fri–Sun, 6–9 pm."* Click the **⏰ Schedule** button on a command and pick the days plus a start/end time.
+*(Licensed)* Limit a control to **specific days and/or hours** — e.g. *"the Snow Machine only runs Fri–Sun, 6–9 pm."* Click the button under **Schedule** on a command (it reads **Always** until you set one) and pick the days plus a start/end time.
 
 - Set a **Show time zone** once (it defaults to your detected zone); all windows are evaluated there and are **DST-correct**.
 - **Overnight windows** (e.g. 10 pm–2 am) are supported.
@@ -257,7 +258,8 @@ An **optional** license key, validated at the relay, raises those limits and unl
 | Per-control scheduling (days/hours) | — | ✅ |
 | "Powered by CrowdPlay" badge | shown | removable |
 | Public counters + embeddable counter widget | ✅ | ✅ |
-| Detailed analytics (all windows, denial breakdown, reconciliation) | — | ✅ |
+| Press counts for every time window (owner view) | ✅ | ✅ |
+| Breakdown of denied presses | — | ✅ |
 
 Everything about obtaining a license lives **off the plugin** — the plugin itself carries no pricing, promotion, or payment links, per FPP's plugin guidelines. See the project website for details.
 
@@ -274,7 +276,6 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
   "showKey": "",                                  // private per-show key, sent as the relay auth header
   "licenseKey": "",                               // blank = Free tier
   "upgradeUrl": "",                               // optional "Details" link shown next to the license field
-  "fppApi": "http://127.0.0.1/api/command",
   "poll": { "intervalSec": 3 },  // seconds between outbound polls
   "showTz": "America/New_York",                    // time zone for per-control schedules
   "commands": [
@@ -285,7 +286,7 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
       "args": ["wave.fseq", false, true, true],   // effect, loop, bg, ifNotRunning
       "lane": "prop-tree",
       "cooldownSec": 10,
-      "durationSec": 0,                            // 0 = read FSEQ length; >0 = fixed hold then Stop
+      "durationSec": 0,                            // how long the lane is held; 0 = instant (does not stop the effect)
       "publicSafe": true,
       "image": "/img/My%20Show/<hash>.svg",        // licensed: relay-hosted button image (optional)
       "schedule": {                                // licensed: day/hour window (optional; omit = always)

@@ -10,7 +10,6 @@ $relayUrl   = $cfg['relayUrl']   ?? '';
 if ($relayUrl === '') $relayUrl = 'https://crowdplay-relay.nscilingo.workers.dev';
 $showId     = $cfg['showId']     ?? '';
 $licenseKey = $cfg['licenseKey'] ?? '';
-$fppApi     = $cfg['fppApi']     ?? 'http://127.0.0.1/api/command';
 $intervalSec = $cfg['poll']['intervalSec'] ?? 3;
 $loc        = $cfg['location'] ?? [];
 $widget     = $cfg['widget']   ?? [];
@@ -66,10 +65,12 @@ $releaseUrl = $homeURL . '/releases' . ($cpVersion !== '' ? '/tag/' . rawurlenco
 $msgsSet = 0; foreach (($cfg['messages'] ?? []) as $mv) { if (trim((string)$mv) !== '') $msgsSet++; }
 $ctrOn = 0; foreach (($commands ?? []) as $cc) { if (!empty($cc['counter']['enabled'])) $ctrOn++; }
 $widgetCustom = (($widget['buttonColor'] ?? '') !== '' || ($widget['textColor'] ?? '') !== '' || ($widget['headline'] ?? '') !== '' || $hideBadge);
+$fairOn = array_filter([$vlCooldown > 0 ? (int)$vlCooldown . 's' : '', $vlCap > 0 ? (int)$vlCap . '/hr' : '',
+  $vlDaily > 0 ? (int)$vlDaily . '/night' : '', $vlCtrlDay > 0 ? (int)$vlCtrlDay . '/control/night' : '']);
 $fold = [
-  'loc'  => !empty($loc['enabled']) ? 'on · ' . (int)($loc['radiusM'] ?? 300) . 'm' : 'off',
-  'fair' => ($vlCooldown == 0 && $vlCap == 0) ? 'off'
-              : (($vlCooldown > 0 ? (int)$vlCooldown . 's' : '—') . ' · ' . ($vlCap > 0 ? (int)$vlCap . '/hr' : '—')),
+  'loc'  => empty($loc['enabled']) ? 'off'
+              : (isset($loc['lat'], $loc['lon']) ? 'on · ' . (int)($loc['radiusM'] ?? 300) . 'm' : 'not working: no coordinates'),
+  'fair' => $fairOn ? implode(' · ', $fairOn) : 'off',
   'bot'  => !empty($cfg['turnstileRequired']) ? 'on' : 'off',
   'wg'   => $widgetCustom ? 'custom' : 'default',
   'msgs' => $msgsSet > 0 ? ($msgsSet . ' set') : 'default',
@@ -222,8 +223,6 @@ $fold = [
       <details class="mt-3">
         <summary class="cp-sub mb-0" style="cursor:pointer">Advanced</summary>
         <div class="cp-grid2 mt-2">
-          <div><label class="form-label fw-semibold small mb-1" for="fppApi">Local FPP command API</label>
-            <input type="text" class="form-control" id="fppApi" name="fppApi" value="<?= $h($fppApi) ?>"></div>
           <div><label class="form-label fw-semibold small mb-1" for="intervalSec">Poll interval seconds (1&ndash;30)</label>
             <input type="number" class="form-control" id="intervalSec" name="intervalSec" min="1" max="30" value="<?= $h($intervalSec) ?>"></div>
         </div>
@@ -530,7 +529,7 @@ function cpRow(c = {}) {
           'Minimum seconds before this control can be pressed again, by anyone. Prevents spamming. 0 = no cooldown.')
       + CP_FLD('', 'Duration (s)',
           '<input type="number" class="form-control form-control-sm f-dur" min="0" value="0">',
-          'How long the effect runs before its lane frees up. Paces the queue when a press has no natural end. 0 = treat as instant.')
+          'How long the effect runs before its lane frees up. It only paces the queue; it does not stop the effect. 0 = treat as instant.')
       + CP_FLD('', 'ID',
           '<input type="text" class="form-control form-control-sm f-id" placeholder="auto from label">',
           'Internal id, also used in the embed URL. Leave blank to auto-fill it from the Label. Must be unique.')
@@ -788,12 +787,6 @@ async function cpSave(){
   }catch(e){ msg('Network error saving', true); }
 }
 
-// Whether the "CrowdPlay - Start" FPP Command is registered yet (set by
-// cpLoadFppCommands from /api/commands). null = unknown, false = not registered
-// (needs an fppd restart before it can be SCHEDULED - the buttons below work
-// either way because they run the start/stop scripts directly, not via fppd).
-let cpStartCmdRegistered = null;
-
 // What to tell the operator when the settings are saved here but the relay
 // didn't take them. A running loop keeps retrying; a stopped one syncs on Start.
 let cpRunning = false;
@@ -811,11 +804,7 @@ async function cpPluginAction(file){
 async function cpStart(){
   const d = await cpPluginAction('start.php');
   if(d && d.ok){
-    let m = 'Started ✓ — ' + (d.message || 'running.');
-    if(cpStartCmdRegistered === false){
-      m += '  Tip: to schedule a start before your show, restart FPPD once — FPP doesn’t list the “CrowdPlay - Start” command yet.';
-    }
-    msg(m, false);
+    msg('Started ✓ — ' + (d.message || 'running.'), false);
     cpRefreshStatus();
   } else {
     msg('Start failed: ' + ((d && d.message) || 'unknown error'), true);
@@ -1022,7 +1011,6 @@ async function cpLoadFppCommands(){
     (Array.isArray(list)?list:[]).forEach(c=>{ const name=(typeof c==='string')?c:(c&&c.name);
       if(name) names.push(name); });
     cpFppCmdNames = names;
-    cpStartCmdRegistered = names.includes('CrowdPlay - Start');
     cpRefreshCmdSelects();
   }catch(e){}
 }
@@ -1070,7 +1058,7 @@ async function cpLoadCounts(){
         const parts=Object.keys(byr).map(k=>cpEsc(k)+': '+(byr[k]|0)).join(', ');
         html+='<li><b>'+cpEsc(id)+'</b> — '+parts+'</li>'; }); html+='</ul>'; }
     } else {
-      html+='<div class="cp-muted small mt-3">Denial breakdown &amp; relay reconciliation are part of detailed analytics — add a license key and Save.</div>';
+      html+='<div class="cp-muted small mt-3">A breakdown of denied presses is a licensed extra.</div>';
     }
     el.innerHTML=html;
   }catch(e){ el.textContent='Could not load counts.'; }
