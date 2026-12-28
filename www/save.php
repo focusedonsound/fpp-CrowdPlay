@@ -15,6 +15,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $configFile = "/home/fpp/media/plugindata/fpp-CrowdPlay/crowdplay.json";
 require_once __DIR__ . "/cp_config_lock.php";
+require_once __DIR__ . "/cp_relay_sync.php";
 
 function cpRespond($ok, $msg, $extra = []) {
   echo json_encode(array_merge(["status" => $ok ? "OK" : "ERROR", "message" => $msg], $extra));
@@ -52,7 +53,7 @@ function cpDefaultConfig() {
     "showKey" => "",
     "licenseKey" => "",
     "fppApi" => "http://127.0.0.1/api/command",
-    "poll" => ["mode" => "shortpoll", "intervalSec" => 3],
+    "poll" => ["intervalSec" => 3],
     "commands" => [],
     "location" => ["enabled" => false, "lat" => null, "lon" => null,
                    "radiusM" => 300, "toleranceM" => 50, "onDenied" => "strict"],
@@ -100,9 +101,8 @@ if (isset($_POST['fppApi']) && trim($_POST['fppApi']) !== '')
 if (isset($_POST['intervalSec'])) {
   $iv = (int)$_POST['intervalSec'];
   $cfg['poll']['intervalSec'] = ($iv >= 1 && $iv <= 30) ? $iv : 3;
-  $cfg['poll']['mode'] = "shortpoll";
-  unset($cfg['poll']['holdSec']);   // legacy long-poll field no longer used
 }
+unset($cfg['poll']['mode'], $cfg['poll']['holdSec']);   // unused, left by older versions
 
 // ---- Location gate ----
 $cfg['location']['enabled']  = !empty($_POST['locEnabled']);
@@ -257,8 +257,6 @@ if (isset($_POST['commandsJson'])) {
       if (!is_array($args)) $args = [];
     }
 
-    $mode = (($c['mode'] ?? 'overlay') === 'interrupt') ? 'interrupt' : 'overlay';
-
     // Per-control button image (premium). Keep only a relay-hosted /img/ path
     // (what upload.php returns); drop anything else. The relay re-validates and
     // ignores it on free shows, so this is cosmetic belt-and-suspenders.
@@ -276,7 +274,6 @@ if (isset($_POST['commandsJson'])) {
       "preset"      => $preset,
       "fppCommand"  => $fppCommand,
       "args"        => $args,
-      "mode"        => $mode,
       "lane"        => cpClean(trim($c['lane'] ?? 'default')) ?: 'default',
       "cooldownSec" => max(0, (int)($c['cooldownSec'] ?? 0)),
       "durationSec" => max(0, (int)($c['durationSec'] ?? 0)),
@@ -316,16 +313,7 @@ if ($ok === false || $ok < strlen($json)) { @unlink($tmp); cpRespond(false, "Cou
 @chmod($tmp, 0600);
 if (!@rename($tmp, $configFile)) { @unlink($tmp); cpRespond(false, "Could not save config."); }
 
-// Push the new config to the relay right now so changes (location gating,
-// commands, cooldowns, widget style) take effect immediately - no CrowdPlay
-// Stop/Start needed to re-register. Best effort: a relay hiccup never blocks
-// the local save; the reported flag just drives the UI message. The poll
-// daemon (cp_poll.sh) also re-registers on its next start as a backstop.
-$relaySync = "skipped";
-$regScript = __DIR__ . "/../scripts/cp_register.sh";
-if (is_file($regScript)) {
-  $out = @shell_exec("timeout 18 /bin/bash " . escapeshellarg($regScript) . " 2>&1");
-  $relaySync = (is_string($out) && strpos($out, "REGISTER_OK") !== false) ? "ok" : "failed";
-}
-
-cpRespond(true, "Saved.", ["commands" => count($cfg['commands']), "relaySync" => $relaySync]);
+// Push the new config to the relay right now so changes take effect immediately.
+// A relay problem never blocks the local save; the page shows the reason, and
+// the running poll loop also picks up the change and keeps retrying.
+cpRespond(true, "Saved.", array_merge(["commands" => count($cfg['commands'])], cpRelaySync()));

@@ -37,6 +37,7 @@ CP_PID_FILE="${CP_STATE_DIR}/poll.pid"
 CP_LOCK_FILE="${CP_STATE_DIR}/poll.lock"
 CP_ENABLED_FILE="${CP_STATE_DIR}/enabled"   # present = operator wants polling on
 CP_RESP_TMP="${CP_STATE_DIR}/poll.resp"
+CP_RELAY_FILE="${CP_STATE_DIR}/relay.json"  # what the running loop last heard from the relay (shown on the page)
 
 # Write/refresh the key header file and print its path. Idempotent: callers can
 # reuse the returned path for the life of the process without re-creating it.
@@ -71,35 +72,72 @@ cp_ensure_dirs() {
 # (root) through an FPP Command or the postStart hook, so the web UI (also fpp)
 # can always stop it. setsid gives the daemon its own process group, so Stop can
 # signal the daemon together with any in-flight cp_exec workers.
+#
+# Stop never relies on poll.pid alone. A plugin update runs only fpp_install.sh
+# (no preStop), so a loop can outlive its PID file or have written it somewhere
+# else (v1.2.0 and older kept it in the plugin folder). cp_our_pids finds our
+# processes by what they are actually running.
 
-# cp_pid_is_ours <pid> -> 0 if that live PID is really our poll loop, not an
-# unrelated process that reused the number after a reboot/power cut. We check the
-# process's own /proc/<pid>/cmdline, so a stale poll.pid can never make Start
-# think a loop is running, nor make Stop/preStop/uninstall signal someone else's
-# process (FPP runs those as root).
-cp_pid_is_ours() {
-    local pid="$1" cl
-    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
-    cl="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" || return 1
-    [[ "$cl" == *cp_poll.sh* ]]
+# cp_is_script <pid> <script> -> 0 if <pid> is "bash .../fpp-CrowdPlay/scripts/<script>".
+# Matches the exact argv, so an editor, a tail or a grep that merely mentions the
+# script is never taken for it (FPP runs Stop as root). Sets CP_ARGV.
+cp_is_script() {
+    CP_ARGV=()
+    [[ "$1" =~ ^[0-9]+$ ]] || return 1
+    { mapfile -d '' -t CP_ARGV < "/proc/$1/cmdline"; } 2>/dev/null || return 1
+    [[ "${CP_ARGV[0]##*/}" == "bash" && "${CP_ARGV[1]:-}" == */fpp-CrowdPlay/scripts/"$2" ]]
 }
 
-# cp_daemon_running -> 0 if OUR poll daemon is alive (PID exists AND is ours)
+# cp_our_pids -> every live poll loop and command worker of this plugin, one per
+# line. The owner's own "Test" runs (cp_exec.sh --test) are left alone.
+cp_our_pids() {
+    local pid
+    for pid in $(pgrep -f 'fpp-CrowdPlay/scripts/cp_(poll|exec)\.sh' 2>/dev/null); do
+        if cp_is_script "$pid" cp_poll.sh; then echo "$pid"
+        elif cp_is_script "$pid" cp_exec.sh && [[ "${CP_ARGV[2]:-}" != "--test" ]]; then echo "$pid"
+        fi
+    done
+}
+
+# cp_daemon_running -> 0 if the loop named in poll.pid is alive and really ours
 cp_daemon_running() {
     local pid
     [[ -f "$CP_PID_FILE" ]] || return 1
     pid="$(cat "$CP_PID_FILE" 2>/dev/null)"
-    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && cp_pid_is_ours "$pid"
+    cp_is_script "$pid" cp_poll.sh
 }
 
-# cp_start_daemon -> launch the poll loop as fpp (idempotent)
+# cp_signal <SIG> <pid>... -> signal each process with its whole group (a loop's
+# group holds its workers and their sleeps). Never signals the caller's own group.
+cp_signal() {
+    local sig="$1" pid pg mine; shift
+    mine="$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' ')"
+    for pid in "$@"; do
+        pg="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')" || true
+        [[ -n "$pg" ]] || continue
+        if [[ "$pg" -gt 1 && "$pg" != "$mine" ]]; then kill "-$sig" -- "-$pg" 2>/dev/null || true
+        else kill "-$sig" "$pid" 2>/dev/null || true
+        fi
+    done
+}
+
+# cp_start_daemon -> launch the poll loop as fpp (idempotent; returns at once)
 cp_start_daemon() {
+    local stray
     cp_ensure_dirs
     if cp_daemon_running; then
         cp_log "start: poll daemon already running pid=$(cat "$CP_PID_FILE" 2>/dev/null)"
         return 0
     fi
     [[ -f "$CP_CFG_FILE" ]] || { cp_log "start: config not found ($CP_CFG_FILE) - configure CrowdPlay first"; return 1; }
+    # Anything of ours still alive without a valid poll.pid is a leftover (a loop
+    # that is just stopping, or workers of one that crashed). End it, so there is
+    # only ever one loop; the new one waits for the lock by itself.
+    mapfile -t stray < <(cp_our_pids)
+    if (( ${#stray[@]} > 0 )); then
+        cp_log "start: ending leftover process(es) first: ${stray[*]}"
+        cp_signal TERM "${stray[@]}"
+    fi
     if [[ "$(id -u)" -eq 0 ]]; then
         # Invoked as root (fppd / postStart). Hand the log + state to fpp so the
         # fpp-run daemon can write them, then launch the loop as fpp.
@@ -113,54 +151,48 @@ cp_start_daemon() {
     return 0
 }
 
-# cp_stop_daemon [async] -> stop the poll loop and its workers.
-#
-# The daemon's whole process group (negative pid) is signalled UNCONDITIONALLY,
-# so workers that outlived a crashed loop are stopped too (they keep the dead
-# leader's pgid). With "async", the TERM is sent now and the wait + KILL-9
-# fallback run in a detached process, so the caller returns immediately -- the
-# CrowdPlay - Stop command must never hold fppd's main loop. preStop and
-# uninstall omit "async" and wait inline (a brief wait there is fine).
+# cp_stop_daemon [signal|async|wait] -> stop every poll loop and worker of ours.
+#   signal  send TERM and return. For the preStop hook: FPP must never wait
+#           (§2.5), and systemd ends anything left when fppd's service stops.
+#   async   send TERM and return; a detached watchdog KILLs what ignores it. For
+#           the CrowdPlay - Stop command, which also runs without FPP stopping.
+#   wait    (default) return once they have ended. Only for install/uninstall,
+#           which replace or delete the files next. fppd does not wait on those.
 cp_stop_daemon() {
-    local mode="${1:-}" pid i
-    if [[ ! -f "$CP_PID_FILE" ]]; then
+    local mode="${1:-wait}" pids i
+    mapfile -t pids < <(cp_our_pids)
+    rm -f "$CP_PID_FILE" "$CP_RELAY_FILE"
+    if (( ${#pids[@]} == 0 )); then
         cp_log "stop: no poll daemon running"
         cp_keyfile_cleanup
         return 0
     fi
-    pid="$(cat "$CP_PID_FILE" 2>/dev/null)"
-    rm -f "$CP_PID_FILE"
-    if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! cp_pid_is_ours "$pid"; then
-        # Stale or reused PID (e.g. a leftover poll.pid after a power cut): never
-        # signal a process we can't confirm is our own loop - FPP runs Stop as
-        # root, so signalling the wrong PID/group could hit anything. Just drop
-        # the stale state. Our workers share the loop's lifetime and its bounded
-        # durationSec sleep, so none outlive this.
-        cp_log "stop: pid=${pid:-<none>} is not our poll loop (stale); not signalling"
-        cp_keyfile_cleanup
-        return 0
-    fi
-    # Ask the whole group to stop now (catches the loop's own workers, which share
-    # its process group). Confirmed ours above, so this can't hit another process.
-    kill -TERM "-${pid}" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-    cp_log "stop: signalled poll daemon group pid=$pid"
-    if [[ "$mode" == "async" ]]; then
-        # Detached watchdog: wait for exit, then KILL -9 the group if it lingers.
-        # setsid + redirected fds fully detach it so the command returns at once
-        # and fppd's main loop is never held.
-        setsid bash -c '
-            p="$1"
-            for i in 1 2 3 4 5 6; do kill -0 "$p" 2>/dev/null || exit 0; sleep 0.5; done
-            kill -KILL "-${p}" 2>/dev/null || kill -KILL "$p" 2>/dev/null || true
-        ' _ "$pid" </dev/null >/dev/null 2>&1 &
-    else
-        # Inline wait + KILL fallback (preStop / uninstall).
-        for i in 1 2 3 4 5 6; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
-        if kill -0 "$pid" 2>/dev/null; then
-            kill -KILL "-${pid}" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
-        fi
-    fi
+    cp_signal TERM "${pids[@]}"
+    cp_log "stop: signalled ${pids[*]}"
+    case "$mode" in
+        signal) ;;
+        async)
+            setsid bash "${CP_SCRIPTS_DIR}/cp_reap.sh" "${pids[@]}" </dev/null >/dev/null 2>&1 & ;;
+        *)
+            cp_reap "${pids[@]}" ;;
+    esac
     cp_keyfile_cleanup
+}
+
+# cp_reap <pid>... -> wait up to 3s for our processes to end, then KILL the rest.
+# Re-checks what each PID is running, so a reused number is never hit.
+cp_reap() {
+    local pid i left
+    for i in 1 2 3 4 5 6 7; do
+        left=()
+        for pid in "$@"; do
+            if cp_is_script "$pid" cp_poll.sh || cp_is_script "$pid" cp_exec.sh; then left+=("$pid"); fi
+        done
+        (( ${#left[@]} > 0 )) || return 0
+        (( i < 7 )) && sleep 0.5
+    done
+    cp_log "stop: ${left[*]} ignored TERM - killing"
+    cp_signal KILL "${left[@]}"
 }
 
 # cp_cmd_cooldown <id> -> that command's cooldownSec from the local allowlist (0 if unset)
@@ -191,13 +223,48 @@ cp_license() { cp_cfg '.licenseKey'; }
 # Sent as X-CrowdPlay-Key on register/poll/complete; never in the embed URL.
 cp_showkey() { cp_cfg '.showKey'; }
 
+# --- Relay replies ----------------------------------------------------------
+# cp_relay_diag <curl-rc> <http-code> <body> -> explain a failed relay call.
+# Sets CP_DIAG_STATE (unreachable|refused|error), CP_DIAG_KEY (a stable id for
+# "the same problem as before") and CP_DIAG_REASON (one sentence for the operator).
+cp_relay_diag() {
+    local rc="$1" http="$2" body="$3" err=""
+    CP_DIAG_STATE="unreachable"; CP_DIAG_KEY="curl-$rc"
+    case "$rc" in
+        0) ;;
+        5|6)  CP_DIAG_REASON="The relay's address could not be looked up. Check this player's internet connection and DNS."; return ;;
+        7)    CP_DIAG_REASON="Could not connect to the relay. Check this player's internet connection."; return ;;
+        28)   CP_DIAG_REASON="The relay did not answer in time. Check this player's internet connection."; return ;;
+        51|60|77|83|90|91)
+              CP_DIAG_KEY="certificate"
+              CP_DIAG_REASON="The relay's security certificate could not be verified. The usual cause is a wrong clock: check this device's date and time (it thinks it is $(date '+%Y-%m-%d %H:%M'))."; return ;;
+        35)   CP_DIAG_REASON="A secure connection to the relay could not be set up. Check this device's date and time (it thinks it is $(date '+%Y-%m-%d %H:%M')) and its internet connection."; return ;;
+        *)    CP_DIAG_REASON="The connection to the relay failed (curl error $rc)."; return ;;
+    esac
+    err="$(jq -r 'if type=="object" then (.error // empty | tostring) else empty end' <<<"$body" 2>/dev/null \
+           | tr -cd 'A-Za-z0-9 ._-' | head -c 60)"
+    if [[ "$err" == "show-taken" ]]; then
+        CP_DIAG_STATE="refused"; CP_DIAG_KEY="show-taken"
+        CP_DIAG_REASON="The relay refused this show: the Show name is already claimed by another player. Choose a different Show name and Save."
+    elif [[ -n "$err" ]]; then
+        CP_DIAG_STATE="refused"; CP_DIAG_KEY="refused-$err"
+        CP_DIAG_REASON="The relay refused this show ($err). Check the Show name and license key."
+    else
+        CP_DIAG_STATE="error"; CP_DIAG_KEY="http-$http"
+        CP_DIAG_REASON="The relay sent an unexpected answer (HTTP ${http:-unknown}). This is a problem at the relay or something in between, such as a network sign-in page."
+    fi
+}
+
 # Register the exposed-command catalog + location config with the relay.
 # Sends ONLY what the relay needs to queue/gate/render - never fppCommand/args
 # (those stay local; the relay never sees the raw FPP command).
+# On failure returns 1 with CP_DIAG_* set and logs nothing: the poll loop retries
+# this, so the CALLER decides what is worth a log line.
 cp_relay_register() {
-    local relay show skey payload jqerr resp
+    local relay show skey payload jqerr resp http rc
     relay="$(cp_relay)"; show="$(cp_show)"; skey="$(cp_showkey)"
-    [[ -n "$relay" && -n "$show" ]] || { cp_log "register: relayUrl/showId not set"; return 1; }
+    [[ -n "$relay" && -n "$show" ]] || {
+        CP_DIAG_STATE="error"; CP_DIAG_KEY="no-show"; CP_DIAG_REASON="No Show name is set yet."; return 1; }
     # Build the registration payload. IMPORTANT: use explicit "{key: .field}"
     # form - jq 1.6 (shipped with FPP) does NOT accept the "{field}" object
     # shorthand and fails to compile the whole program, producing no output.
@@ -234,32 +301,25 @@ cp_relay_register() {
           } ]}' \
         "$CP_CFG_FILE" 2>"${jqerr:-/dev/null}")"
     if [[ -z "$payload" ]]; then
-        cp_log "register: could not build payload${jqerr:+ ($(tr '\n' ' ' < "$jqerr" 2>/dev/null))}"
+        CP_DIAG_STATE="error"; CP_DIAG_KEY="config"
+        CP_DIAG_REASON="The saved settings could not be read${jqerr:+ ($(tr '\n' ' ' < "$jqerr" 2>/dev/null | head -c 200))}."
         [[ -n "$jqerr" ]] && rm -f "$jqerr"
         return 1
     fi
     [[ -n "$jqerr" ]] && rm -f "$jqerr"
     local hdr; hdr="$(cp_keyfile "$skey")"
+    # The HTTP status is appended on its own last line, then split off.
     resp="$(printf '%s' "$payload" | curl -sS --max-time 15 -X POST "${relay}/api/register" \
         -H 'Content-Type: application/json' -H @"$hdr" \
-        --data-binary @- 2>/dev/null)"
-    cp_log "register: -> ${resp:-<no response>}"
-    # Report whether the relay actually accepted the config, so callers (e.g.
-    # save.php) can tell the user the settings synced vs. need a retry. The
-    # long-poll daemon tolerates a non-zero return and keeps polling regardless.
-    if [[ -z "$resp" ]]; then
-        cp_log "register: no response from relay ${relay} (unreachable?)"
-        return 1
+        -w '\n%{http_code}' --data-binary @- 2>/dev/null)"
+    rc=$?
+    http="${resp##*$'\n'}"; resp="${resp%$'\n'*}"
+    if [[ "$rc" -eq 0 ]] && jq -e '.ok == true' <<<"$resp" >/dev/null 2>&1; then
+        cp_log "register: ok (show=$show) -> $resp"
+        return 0
     fi
-    case "$resp" in
-        *show-taken*)
-            cp_log "register: SHOW ID TAKEN - another player already claimed '${show}'. Pick a different Show name in the CrowdPlay settings."
-            return 1 ;;
-    esac
-    case "$resp" in
-        *'"ok":true'*|*'"ok": true'*) return 0 ;;
-        *) cp_log "register: relay rejected the config"; return 1 ;;
-    esac
+    cp_relay_diag "$rc" "$http" "$resp"
+    return 1
 }
 
 # --- Public counters (plugin-authoritative local store) ---------------------

@@ -17,6 +17,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $configFile = "/home/fpp/media/plugindata/fpp-CrowdPlay/crowdplay.json";
 require_once __DIR__ . "/cp_config_lock.php";
+require_once __DIR__ . "/cp_relay_sync.php";
 
 function cpOut($ok, $extra = []) {
   echo json_encode(array_merge(["ok" => $ok], $extra));
@@ -52,14 +53,7 @@ if ($w === false || $w < strlen($json)) { @unlink($tmp); cpOut(false, ["message"
 @chmod($tmp, 0600);
 if (!@rename($tmp, $configFile)) { @unlink($tmp); cpOut(false, ["message" => "Could not save config."]); }
 
-// Push the new flag to the relay now. Best effort: the local state is already
-// saved; relaySync just tells the UI whether it took effect live or needs a
-// retry (Start) to sync.
-$relaySync = "skipped";
-$regScript = __DIR__ . "/../scripts/cp_register.sh";
-if (is_file($regScript)) {
-  $out = @shell_exec("timeout 18 /bin/bash " . escapeshellarg($regScript) . " 2>&1");
-  $relaySync = (is_string($out) && strpos($out, "REGISTER_OK") !== false) ? "ok" : "failed";
-}
-
-cpOut(true, ["paused" => $paused, "relaySync" => $relaySync]);
+// Push the new flag to the relay now. The local state is already saved (and the
+// player itself refuses presses while paused); this reports whether visitors see
+// it yet.
+cpOut(true, array_merge(["paused" => $paused], cpRelaySync()));

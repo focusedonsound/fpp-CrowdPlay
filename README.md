@@ -2,7 +2,7 @@
 
 ### *FPP Plugin: Let Your Audience Trigger Your Show — Live*
 
-[![FPP Compatible](https://img.shields.io/badge/FPP-9.x%20%7C%2010.x%2B-red?style=for-the-badge&logo=raspberry-pi)](https://github.com/FalconChristmas/fpp)
+[![FPP Compatible](https://img.shields.io/badge/FPP-10.x%2B-red?style=for-the-badge&logo=raspberry-pi)](https://github.com/FalconChristmas/fpp)
 [![Platform](https://img.shields.io/badge/Platform-Pi%20%7C%20BBB%20%7C%20Debian-c51a4a?style=for-the-badge&logo=raspberry-pi)](https://github.com/FalconChristmas/fpp)
 [![Powered by Cloudflare](https://img.shields.io/badge/Relay-Cloudflare%20Workers-F38020?style=for-the-badge&logo=cloudflare)](https://workers.cloudflare.com/)
 [![No Inbound Ports](https://img.shields.io/badge/Security-Zero%20Inbound%20Ports-2ea44f?style=for-the-badge&logo=letsencrypt)](#-the-security-story-why-this-is-safe)
@@ -50,7 +50,7 @@
 
 **CrowdPlay** is a Falcon Player plugin that hands the controls of your light show to your audience — safely.
 
-Hosted viewer pages (and Remote Falcon) are fantastic, but they only let visitors *request* or *vote* on whole sequences that queue up and play later. CrowdPlay fills the missing gap: the **fire-now, non-disruptive moment**. A visitor taps a button and *right now* an effect overlays onto a prop, a snow machine kicks on, or your finale rips — layered on top of your running show without interrupting it.
+Hosted viewer pages (and Remote Falcon) are fantastic, but they only let visitors *request* or *vote* on whole sequences that queue up and play later. CrowdPlay fills the missing gap: the **fire-now moment**. A visitor taps a button and *right now* an effect plays on a prop, a snow machine kicks on, or your finale rips. You choose the FPP command behind each button, and the button does exactly what that command does.
 
 You embed a button — on your **own website**, your **Remote Falcon** viewer page, anywhere that takes an `<iframe>` — and that's it. Behind the scenes the plugin holds a single **outbound** connection to a hosted relay and pulls down only the commands **you** explicitly allowed. Your show player is **never reachable from the internet** — no port forwarding, no exposed hostname, no tunnel pointing at your box.
 
@@ -66,7 +66,7 @@ It's built by a Christmas lighting enthusiast, for Christmas lighting enthusiast
 | 🧩 Embed Anywhere | Self-contained `<iframe>` widget — your site, Remote Falcon, any page |
 | 🔒 Zero Inbound Ports | Player polls **outbound** only — never exposed to the internet |
 | ✅ Allowlist-Only | The relay can only run commands you explicitly configured — never arbitrary ones |
-| 🎚️ Overlay Triggers | Each control layers its effect on top of the running show without interrupting it |
+| 🎚️ Your FPP Commands | Each control runs the FPP command or preset you pick. Effects play on top of the show; commands like `Start Playlist` or `Stop Now` interrupt it |
 | 🕹️ One Button Per Control | Each exposed command is independently embeddable |
 | ⏱️ Smart Rate Limiting | Per-command cooldowns, per-IP burst limits, hourly caps, duplicate suppression |
 | 🤝 Per-Visitor Fair Play | Owner-set per-visitor cooldown + hourly cap (show-wide) so one person can't hog a button |
@@ -160,7 +160,7 @@ This is the heart of CrowdPlay, so it's worth being explicit:
 4. The installer seeds your **Show name/ID** and a private key and pre-fills the hosted relay, so a fresh install works with zero setup.
 5. Name your show, add the commands to expose, copy one embed snippet, and click **Start**.
 
-> **Tip:** scheduled **CrowdPlay – Start / Stop** commands register after a one-time FPPD restart. The **Start now / Stop now** buttons on the settings page work immediately, even before that restart.
+> **Tip:** add the **CrowdPlay – Start / Stop** commands to your FPP schedule to run CrowdPlay only during show hours. If it was on, CrowdPlay starts again by itself after an update, a Reinstall or an FPP restart.
 
 ---
 
@@ -169,9 +169,9 @@ This is the heart of CrowdPlay, so it's worth being explicit:
 Everything lives on the plugin's settings page:
 
 - **Your show** — show name, optional license key (hosted relay is pre-filled for you).
-- **Commands** — the allowlist editor. Each control is its own **card** (hover any field label for inline help). For each control you expose, set:
+- **Commands** — the allowlist editor. Each control is its own **card** (tap ⓘ next to a field for help). For each control you expose, set:
   - a **label** (what the visitor sees),
-  - a **Command Preset** *or* an FPP **Command** + args (it runs as an overlay on top of the show),
+  - a **Command Preset** *or* an FPP **Command** + args. The control does whatever that command does in FPP: `FSEQ Effect Start` plays on top of the show, but `Start Playlist` or `Stop Now` **interrupts it**, so choose what visitors may trigger with care,
   - a **group/lane**, **cooldown**, **duration**, and whether it's **public-safe** (shown to visitors),
   - an optional **Public counter** (a noun like "cups of cocoa delivered", which windows to show, a starting count, and a copy-paste embed),
   - *(licensed)* an optional **button image** and a **⏰ schedule** (days/hours).
@@ -275,7 +275,7 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
   "licenseKey": "",                               // blank = Free tier
   "upgradeUrl": "",                               // optional "Details" link shown next to the license field
   "fppApi": "http://127.0.0.1/api/command",
-  "poll": { "mode": "shortpoll", "intervalSec": 3 },  // seconds between outbound polls
+  "poll": { "intervalSec": 3 },  // seconds between outbound polls
   "showTz": "America/New_York",                    // time zone for per-control schedules
   "commands": [
     {
@@ -283,7 +283,6 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
       "label": "Wave the tree",
       "fppCommand": "FSEQ Effect Start",
       "args": ["wave.fseq", false, true, true],   // effect, loop, bg, ifNotRunning
-      "mode": "overlay",
       "lane": "prop-tree",
       "cooldownSec": 10,
       "durationSec": 0,                            // 0 = read FSEQ length; >0 = fixed hold then Stop

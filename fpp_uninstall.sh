@@ -2,40 +2,38 @@
 set -uo pipefail
 
 PLUGIN_ID="CrowdPlay"
-MEDIA_DIR="/home/fpp/media"
-STATE_DIR="${MEDIA_DIR}/plugindata/fpp-CrowdPlay/state"
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() { echo "[$PLUGIN_ID] $*"; }
 
-# Disable (so nothing resumes it) and stop the poll daemon + its workers. Use the
-# shared helper when the library is still present so the whole process group is
-# signalled; fall back to a direct kill if it isn't.
-rm -f "${STATE_DIR}/enabled"
-if [[ -f "${PLUGIN_DIR:-${MEDIA_DIR}/plugins/fpp-CrowdPlay}/scripts/cp_lib.sh" ]]; then
-  # shellcheck source=/dev/null
-  source "${MEDIA_DIR}/plugins/fpp-CrowdPlay/scripts/cp_lib.sh" 2>/dev/null && cp_stop_daemon || true
-else
-  PID_FILE="${STATE_DIR}/poll.pid"
-  if [[ -f "$PID_FILE" ]]; then
-    PID="$(cat "$PID_FILE" 2>/dev/null)"
-    [[ -n "$PID" ]] && { kill -TERM "-${PID}" 2>/dev/null || kill "$PID" 2>/dev/null; } || true
-    rm -f "$PID_FILE"
-  fi
-fi
+# shellcheck source=scripts/cp_lib.sh
+source "${SELF}/scripts/cp_lib.sh"
+
+# End every poll loop and worker of ours, whichever version started them.
+cp_stop_daemon wait
+chown -f fpp:fpp "$CP_LOG_FILE" 2>/dev/null || true
 log "Stopped poll daemon."
 
-# Remove the whole runtime-state dir (pid/lock/enabled/poll response and the
-# show-key header). It now lives under plugindata so FPP's plugin-folder delete
-# no longer clears it - we must. crowdplay.json and counts.json sit in
-# plugindata/fpp-CrowdPlay/ (the parent, not state/) and are left intact.
-rm -rf "${STATE_DIR}"
+if [[ "${FPP_PLUGIN_REINSTALL:-0}" == "1" ]]; then
+    # First half of a Reinstall: keep the "enabled" flag, so the install that
+    # follows starts CrowdPlay again if it was on (§2.12).
+    find "$CP_STATE_DIR" -mindepth 1 ! -name enabled -delete 2>/dev/null || true
+    log "Reinstall: keeping your settings and whether CrowdPlay was on."
+    exit 0
+fi
 
-# The CrowdPlay - Start/Stop commands are defined in commands/descriptions.json,
-# which fppd only reads at its own startup. This script is the only code that runs
-# before the plugin directory is deleted, so ask fppd to restart (FPP's own
-# mechanism, not a raw service/host command) so the now-gone commands stop
-# lingering in the command list.
-( set +u; . "${FPPDIR:-/opt/fpp}/scripts/common" 2>/dev/null && setSetting restartFlag 1 ) 2>/dev/null || true
+# A real uninstall: remove all runtime state (enabled flag, pid, lock, key
+# header). It lives under plugindata, so FPP's delete of the plugin folder
+# doesn't cover it. Settings and counts in the parent folder are left.
+rm -rf "$CP_STATE_DIR"
+rm -f "${CP_CFG_DIR}/.descriptions_json_sha256"   # left by v1.3.0 and older
 
-# Leave plugindata/fpp-CrowdPlay/ in place so reinstalling keeps settings.
+# FPP has already taken our commands back by now if it loaded them through
+# callbacks.sh. Only if they are still listed (installed before callbacks.sh
+# existed and fppd not restarted since) is a restart needed to clear them.
+if curl -s --max-time 5 http://127.0.0.1/api/commands 2>/dev/null | grep -q '"CrowdPlay - Start"'; then
+    ( . "${FPPDIR:-/opt/fpp}/scripts/common" && setSetting restartFlag 1 ) >/dev/null 2>&1 || true
+fi
+
 log "fpp-CrowdPlay uninstalled. Your settings in plugindata/fpp-CrowdPlay/ were left intact."
+exit 0

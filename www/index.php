@@ -111,13 +111,16 @@ $fold = [
   #cpWrap .cp-fld{display:flex; flex-direction:column; gap:4px; min-width:0}
   #cpWrap .cp-fld-wide{grid-column:1 / -1}
   #cpWrap .cp-flab{font-size:.68rem; letter-spacing:.04em; text-transform:uppercase; color:var(--cp-muted); font-weight:700}
-  /* Tap-to-reveal field help: a title tooltip is invisible on touch, so every
-     help also gets a tappable (i) that toggles a readable note (works on touch,
-     mouse and keyboard). */
-  #cpWrap .cp-help{display:inline-flex; align-items:center; justify-content:center; width:1.1em; height:1.1em; margin-left:.3em; padding:0; border:0; border-radius:50%; background:var(--cp-muted); color:#fff; font-size:.9em; line-height:1; cursor:pointer; vertical-align:middle}
-  #cpWrap .cp-help:focus-visible{outline:2px solid var(--cp-accent, #0d6efd); outline-offset:1px}
+  /* Tap-to-reveal field help: an (i) that toggles a readable note (touch, mouse
+     and keyboard). No title on it: FPP turns that into a tooltip that would
+     cover the next button on a phone. */
+  #cpWrap .cp-help{display:inline-flex; align-items:center; justify-content:center; width:44px; height:44px; margin:-10px 0 -10px -6px; padding:0; border:0; background:none; color:var(--cp-muted); font-size:1.15rem; line-height:1; cursor:pointer; vertical-align:middle}
+  #cpWrap .cp-help:hover,#cpWrap .cp-help[aria-expanded="true"]{color:var(--cp-ink)}
+  #cpWrap .cp-help:focus-visible{outline:2px solid currentColor; outline-offset:-8px; border-radius:50%}
   #cpWrap .cp-help-text{display:block; margin-top:3px; font-size:.72rem; line-height:1.35; color:var(--cp-muted); text-transform:none; letter-spacing:normal; font-weight:400}
   #cpWrap .cp-help-text[hidden]{display:none}
+  /* Phones: scroll the wide stats table inside its card, wrap card titles. */
+  @media (max-width:560px){ #cpWrap .cp-stats{display:block; overflow-x:auto} #cpWrap summary h2,#cpWrap h2.h6{flex-wrap:wrap} }
   #cpWrap .cp-imgwrap{display:flex; align-items:center; gap:7px; flex-wrap:wrap}
   #cpWrap .f-imgprev{width:34px;height:34px;object-fit:contain;border-radius:6px}
   #cpWrap .f-schedbtn.on{border-color:var(--cp-brand); color:var(--cp-brand)}
@@ -198,6 +201,11 @@ $fold = [
     <span aria-hidden="true">⏸</span><span><strong>Visitor controls are paused.</strong> Every press is refused with a friendly message until you resume.</span>
   </div>
 
+  <!-- Shown while the running loop can't get a proper answer from the relay. -->
+  <div id="cpRelayBar" class="alert alert-danger py-2 px-3 mb-3 d-none" role="alert" style="font-size:.85rem">
+    <strong>Visitor presses aren&rsquo;t reaching this player.</strong> <span id="cpRelayWhy"></span> <span id="cpRelaySince"></span>
+  </div>
+
   <form id="cpForm" onsubmit="return false;">
     <!-- Relay -->
     <section class="card mb-3" id="cpCardRelay"><div class="card-body">
@@ -269,18 +277,18 @@ $fold = [
         $tipCtrlDay  = 'The most presses one visitor can make on a single control per night. Lets them spread presses across controls but not spam just one. 0 turns it off.';
       ?>
       <div class="cp-grid2 mt-2">
-        <div><label class="form-label fw-semibold small mb-1" for="vlCooldown">Seconds between a visitor&rsquo;s own presses <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="<?= $h($tipCooldown) ?>">&#9432;</button></label>
+        <div><label class="form-label fw-semibold small mb-1" for="vlCooldown">Seconds between a visitor&rsquo;s own presses <button type="button" class="cp-help" aria-label="Help" aria-expanded="false">&#9432;</button></label>
           <span class="cp-help-text" hidden><?= $h($tipCooldown) ?></span>
           <input type="number" class="form-control" id="vlCooldown" name="vlCooldown" min="0" max="86400" value="<?= $h($vlCooldown) ?>"></div>
-        <div><label class="form-label fw-semibold small mb-1" for="vlCap">Max presses per visitor per hour <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="<?= $h($tipCap) ?>">&#9432;</button></label>
+        <div><label class="form-label fw-semibold small mb-1" for="vlCap">Max presses per visitor per hour <button type="button" class="cp-help" aria-label="Help" aria-expanded="false">&#9432;</button></label>
           <span class="cp-help-text" hidden><?= $h($tipCap) ?></span>
           <input type="number" class="form-control" id="vlCap" name="vlCap" min="0" max="100000" value="<?= $h($vlCap) ?>"></div>
       </div>
       <div class="cp-grid2 mt-2">
-        <div><label class="form-label fw-semibold small mb-1" for="vlDaily">Max presses per visitor per night <span class="cp-muted fw-normal">&mdash; 0 = off</span> <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="<?= $h($tipDaily) ?>">&#9432;</button></label>
+        <div><label class="form-label fw-semibold small mb-1" for="vlDaily">Max presses per visitor per night <span class="cp-muted fw-normal">&mdash; 0 = off</span> <button type="button" class="cp-help" aria-label="Help" aria-expanded="false">&#9432;</button></label>
           <span class="cp-help-text" hidden><?= $h($tipDaily) ?></span>
           <input type="number" class="form-control" id="vlDaily" name="vlDaily" min="0" max="100000" value="<?= $h($vlDaily) ?>"></div>
-        <div><label class="form-label fw-semibold small mb-1" for="vlControlDaily">Max per visitor, per control, per night <span class="cp-muted fw-normal">&mdash; 0 = off</span> <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="<?= $h($tipCtrlDay) ?>">&#9432;</button></label>
+        <div><label class="form-label fw-semibold small mb-1" for="vlControlDaily">Max per visitor, per control, per night <span class="cp-muted fw-normal">&mdash; 0 = off</span> <button type="button" class="cp-help" aria-label="Help" aria-expanded="false">&#9432;</button></label>
           <span class="cp-help-text" hidden><?= $h($tipCtrlDay) ?></span>
           <input type="number" class="form-control" id="vlControlDaily" name="vlControlDaily" min="0" max="100000" value="<?= $h($vlCtrlDay) ?>"></div>
       </div>
@@ -329,7 +337,7 @@ $fold = [
       <summary class="card-body cp-foldsum">
       <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.9 2-2 0-1.2-1-1.8-1-2.8 0-.7.6-1.2 1.4-1.2H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="7.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="16.5" cy="10.5" r="1.1" fill="currentColor" stroke="none"/></svg>Widget appearance</h2><span class="cp-foldstate"><?= $h($fold['wg']) ?></span></summary>
       <div class="card-body cp-foldbody">
-      <p class="cp-sub">Match the buttons to your site. Applied on licensed shows; without a license key the widget uses the default look. Re-run Start after changing.</p>
+      <p class="cp-sub">Match the buttons to your site. Applied on licensed shows; without a license key the widget uses the default look. Changes apply when you Save.</p>
       <div class="cp-grid2">
         <div><label class="form-label fw-semibold small mb-1" for="wgButtonColor">Button color</label>
           <input type="color" class="form-control form-control-color" id="wgButtonColor" name="wgButtonColor" value="<?= $h(($widget['buttonColor'] ?? '') ?: '#6d5bff') ?>"></div>
@@ -423,7 +431,7 @@ $fold = [
       <button type="button" id="cpPauseBtn" data-paused="<?= $paused ? '1' : '0' ?>" class="btn <?= $paused ? 'btn-warning' : 'btn-outline-warning' ?>" onclick="cpTogglePause()" title="Instantly freeze or resume all visitor control — no Stop/Start needed"><?= $paused ? 'Resume controls' : 'Pause controls' ?></button>
       <span id="cpMsg"></span>
     </div>
-    <p class="cp-sub mt-2" style="font-size:.78rem"><b>Start now</b> works immediately. To have CrowdPlay start automatically before your show, add the <b>CrowdPlay&nbsp;-&nbsp;Start</b> command to your schedule &mdash; that command becomes available after you restart FPPD once (FPP shows a &ldquo;restart&rdquo; banner right after installing the plugin).</p>
+    <p class="cp-sub mt-2" style="font-size:.78rem"><b>Start now</b> works immediately. To have CrowdPlay start automatically before your show, add the <b>CrowdPlay&nbsp;-&nbsp;Start</b> command to your schedule.</p>
   </form>
 </div>
 
@@ -494,7 +502,7 @@ function cpRefreshCmdSelects(){
 const CP_FLD = (cls, labelHtml, controlHtml, help) =>
   '<div class="cp-fld ' + cls + '">'
   + '<span class="cp-flab">' + labelHtml
-  + (help ? ' <button type="button" class="cp-help" aria-label="Help" aria-expanded="false" title="' + help + '">&#9432;</button>' : '')
+  + (help ? ' <button type="button" class="cp-help" aria-label="Help" aria-expanded="false">&#9432;</button>' : '')
   + '</span>'
   + (help ? '<span class="cp-help-text" hidden>' + help + '</span>' : '')
   + controlHtml + '</div>';
@@ -510,7 +518,7 @@ function cpRow(c = {}) {
     + '<div class="cp-cmd-body">'
       + CP_FLD('cp-fld-wide', 'Runs',
           '<select class="form-select form-select-sm f-cmd"></select>',
-          'What this control runs: pick a saved FPP Command Preset (it carries its own arguments), or an FPP Command. Manage these in FPP under Content Setup.')
+          'What this control runs: a saved FPP Command Preset (it carries its own arguments), or an FPP Command. It does exactly what that command does in FPP: an effect plays on top of the show, but Start Playlist or Stop Now will interrupt it. Manage these in FPP under Content Setup.')
       + CP_FLD('cp-fld-wide f-argsfld', 'Args (JSON)',
           '<input type="text" class="form-control form-control-sm f-args" placeholder="[]">',
           'Only for a raw FPP Command (a preset carries its own). A JSON array of arguments in order, e.g. [&quot;Wave.fseq&quot;, false, true, true]. Leave blank for none.')
@@ -643,7 +651,7 @@ function cpImgWire(tr){
     try{
       const res = await fetch(cpUrl('upload.php'), { method:'POST', headers:{'Content-Type': f.type}, body: f });
       const d = await res.json().catch(()=>({}));
-      if(res.ok && d && d.ok && d.url){ tr.querySelector('.f-img').value = d.url; cpImgRender(tr); msg('Image added — press Save, then Start.', false); }
+      if(res.ok && d && d.ok && d.url){ tr.querySelector('.f-img').value = d.url; cpImgRender(tr); msg('Image added — press Save to publish it.', false); }
       else { msg((d && d.message) || 'Upload failed.', true); }
     } catch(e){ msg('Upload failed: '+e, true); }
     finally { add.disabled=false; if(tr.querySelector('.f-img').value==='') add.textContent=was; file.value=''; }
@@ -742,11 +750,8 @@ function cpCollect(){
     const sel=v('.f-cmd'); const opt=sel.selectedOptions && sel.selectedOptions[0];
     const type=opt?opt.dataset.type:''; const name=opt?(opt.dataset.name||''):'';
     if(!label && !name) return;
-    // Every exposed control runs as an overlay (on top of the show). The old
-    // interrupt mode was never wired through, so the picker is gone; keep the
-    // field in the payload for the relay/save schema.
     const row={ id:v('.f-id').value.trim(), label,
-      mode:'overlay', lane:v('.f-lane').value.trim()||'default',
+      lane:v('.f-lane').value.trim()||'default',
       cooldownSec:parseInt(v('.f-cool').value||'0',10), durationSec:parseInt(v('.f-dur').value||'0',10),
       publicSafe:v('.f-pub').checked, image:v('.f-img').value.trim() };
     const schRaw=v('.f-sched').value.trim();
@@ -776,7 +781,7 @@ async function cpSave(){
     const d=await res.json();
     if(d.status==='OK'){
       if(d.relaySync==='ok') msg('Saved ✓ ('+(d.commands??0)+' commands) — pushed to the relay, changes are live.');
-      else if(d.relaySync==='failed') msg('Saved ✓ ('+(d.commands??0)+' commands), but couldn’t reach the relay — run CrowdPlay → Start to sync.', true);
+      else if(d.relaySync==='failed') msg('Saved ✓ ('+(d.commands??0)+' commands), but not synced to the relay yet. '+cpSyncHint(d), true);
       else msg('Saved ✓ ('+(d.commands??0)+' commands).');
       cpUpdateEmbed(); cpRefreshStatus(); }
     else msg(d.message||'Save failed', true);
@@ -789,6 +794,14 @@ async function cpSave(){
 // either way because they run the start/stop scripts directly, not via fppd).
 let cpStartCmdRegistered = null;
 
+// What to tell the operator when the settings are saved here but the relay
+// didn't take them. A running loop keeps retrying; a stopped one syncs on Start.
+let cpRunning = false;
+function cpSyncHint(d){
+  return (d.relayReason ? d.relayReason + ' ' : '')
+    + (cpRunning ? 'CrowdPlay keeps retrying by itself.' : 'It will sync when you press Start now.');
+}
+
 async function cpPluginAction(file){
   try{
     const r = await fetch(cpUrl(file), {method:'POST', cache:'no-store'});
@@ -800,7 +813,7 @@ async function cpStart(){
   if(d && d.ok){
     let m = 'Started ✓ — ' + (d.message || 'running.');
     if(cpStartCmdRegistered === false){
-      m += '  Tip: to schedule a start before your show, restart FPPD once so the “CrowdPlay - Start” command registers.';
+      m += '  Tip: to schedule a start before your show, restart FPPD once — FPP doesn’t list the “CrowdPlay - Start” command yet.';
     }
     msg(m, false);
     cpRefreshStatus();
@@ -835,8 +848,10 @@ async function cpTogglePause(){
       cpSetPausedUI(!!d.paused);
       const live = d.relaySync==='ok';
       msg(d.paused
-        ? ('Paused ✓ — visitor controls frozen' + (live?' (live).':', run Start to sync.'))
-        : ('Resumed ✓ — visitor controls are live again' + (live?'.':' (run Start to sync).')),
+        ? (live ? 'Paused ✓ — visitor controls frozen (live).'
+                : 'Paused on this player ✓ — presses won’t run, but visitors don’t see it yet. ' + cpSyncHint(d))
+        : (live ? 'Resumed ✓ — visitor controls are live again.'
+                : 'Resumed on this player, but visitors still see it as paused. ' + cpSyncHint(d)),
         d.relaySync==='failed');
     } else { msg((d && d.message) || 'Could not change pause state', true); }
   }catch(e){ msg('Network error changing pause state', true); }
@@ -970,16 +985,30 @@ function cpShowQr(){
 
 // Live status badge in the header. Beyond "is it configured", ask status.php
 // whether the poll daemon is actually running on this player.
-async function cpRefreshStatus(){
+function cpShowRelay(relay){
+  const bad = !!relay && relay.state!=='ok' && relay.state!=='connecting';
+  document.getElementById('cpRelayBar').classList.toggle('d-none', !bad);
+  if(!bad) return;
+  document.getElementById('cpRelayWhy').textContent = relay.reason||'';
+  document.getElementById('cpRelaySince').textContent =
+    relay.since ? 'Since '+new Date(relay.since*1000).toLocaleTimeString()+'; retrying by itself.' : 'Retrying by itself.';
+}
+async function cpRefreshStatus(quiet){
   const badge=document.getElementById('cpStatusBadge');
   const configured = document.getElementById('relayUrl').value.trim() && document.getElementById('showId').value.trim();
   const set=(cls,txt)=>{ badge.className='badge rounded-pill '+cls; badge.textContent=txt; };
-  if(!configured){ set('text-bg-warning','Not configured'); return; }
-  set('text-bg-secondary','Checking…');
+  if(!configured){ cpShowRelay(null); set('text-bg-warning','Not configured'); return; }
+  if(!quiet) set('text-bg-secondary','Checking…');
   try{
     const r=await fetch(cpUrl('status.php'),{cache:'no-store'});
     const d=await r.json();
-    if(d.running) set('text-bg-success','Running');
+    cpRunning = !!d.running;
+    const rs = d.relay && d.relay.state;
+    cpShowRelay(d.relay);
+    if(d.running && rs==='ok') set('text-bg-success','Running');
+    else if(d.running && rs==='refused') set('text-bg-danger','Relay refused this show');
+    else if(d.running && rs && rs!=='connecting') set('text-bg-danger','Can’t reach the relay');
+    else if(d.running) set('text-bg-secondary','Connecting…');
     else if(d.enabled) set('text-bg-warning','Enabled — not running');
     else set('text-bg-secondary','Stopped');
   }catch(e){ set('text-bg-secondary','Configured'); }
@@ -1041,7 +1070,7 @@ async function cpLoadCounts(){
         const parts=Object.keys(byr).map(k=>cpEsc(k)+': '+(byr[k]|0)).join(', ');
         html+='<li><b>'+cpEsc(id)+'</b> — '+parts+'</li>'; }); html+='</ul>'; }
     } else {
-      html+='<div class="cp-muted small mt-3">Denial breakdown &amp; relay reconciliation are part of detailed analytics — add a license key, Save, then Start.</div>';
+      html+='<div class="cp-muted small mt-3">Denial breakdown &amp; relay reconciliation are part of detailed analytics — add a license key and Save.</div>';
     }
     el.innerHTML=html;
   }catch(e){ el.textContent='Could not load counts.'; }
@@ -1058,7 +1087,7 @@ async function cpLoadModeration(){
     if(d.error){
       const s=document.createElement('span'); s.className='cp-muted';
       s.textContent = d.error==='not-configured'?'Set a Show name and Save first.'
-        : d.error==='relay-unreachable'?'Couldn’t reach the relay — run Start to sync, then retry.'
+        : d.error==='relay-unreachable'?'Couldn’t reach the relay — try Refresh again in a moment.'
         : String(d.error);
       el.appendChild(s); return;
     }
@@ -1121,6 +1150,7 @@ cpUpdateEmbed();
 cpLoadCounts();
 cpLoadModeration();
 cpRefreshStatus();
+setInterval(()=>{ if(!document.hidden) cpRefreshStatus(true); }, 5000);
 // Relay URL is fixed (hosted for everyone) - only the show name affects the embed.
 document.getElementById('showId').addEventListener('input', ()=>{ cpUpdateEmbed(); cpRefreshStatus(); });
 // Keep the per-control embeds in sync as labels/ids/public toggles change.

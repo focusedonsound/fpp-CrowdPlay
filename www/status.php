@@ -1,26 +1,28 @@
 <?php
-// Read-only liveness endpoint for the settings page: reports whether the poll
-// daemon is actually running (not just whether it was configured) and whether
-// the operator has CrowdPlay enabled. Safe as GET - it changes nothing.
+// Read-only liveness endpoint for the settings page: is the poll loop actually
+// running, does the operator want it on, and how is the relay answering it
+// (relay.json, written by the running loop). Safe as GET - it changes nothing.
 header('Content-Type: application/json');
+header('Cache-Control: no-store');
 
-$media   = getenv('MEDIADIR') ?: '/home/fpp/media';
-$state   = $media . '/plugindata/fpp-CrowdPlay/state';
-$pidFile = $state . '/poll.pid';
-$enabled = is_file($state . '/enabled');
+$media = getenv('MEDIADIR') ?: '/home/fpp/media';
+$state = $media . '/plugindata/fpp-CrowdPlay/state';
 
+// Trust poll.pid only if that process really is our loop: a leftover file after
+// a power cut can name an unrelated one (same test as cp_lib.sh cp_is_script).
 $running = false;
-if (is_file($pidFile)) {
-    $pid = (int) trim(@file_get_contents($pidFile));
-    // On Linux /proc/<pid> exists iff the process is alive, but a leftover
-    // poll.pid after a power cut can match an unrelated process that reused the
-    // number. Trust it only if the process's own cmdline is our poll loop
-    // (matches cp_lib.sh cp_pid_is_ours), so the page never shows a false
-    // "running". The daemon and this page both run as fpp - no extra privilege.
-    if ($pid > 0 && is_dir("/proc/$pid")) {
-        $cl = @file_get_contents("/proc/$pid/cmdline");
-        if ($cl !== false && strpos($cl, 'cp_poll.sh') !== false) $running = true;
-    }
+$pid = (int) trim((string) @file_get_contents($state . '/poll.pid'));
+if ($pid > 0) {
+    $argv = explode("\0", (string) @file_get_contents("/proc/$pid/cmdline"));
+    $running = basename($argv[0]) === 'bash'
+        && substr($argv[1] ?? '', -33) === '/fpp-CrowdPlay/scripts/cp_poll.sh';
 }
 
-echo json_encode(['running' => $running, 'enabled' => $enabled]);
+$relay = null;
+if ($running) {
+    $r = json_decode((string) @file_get_contents($state . '/relay.json'), true);
+    if (is_array($r)) $relay = ['state' => (string) ($r['state'] ?? ''), 'reason' => (string) ($r['reason'] ?? ''),
+                                'since' => (int) ($r['since'] ?? 0)];
+}
+
+echo json_encode(['running' => $running, 'enabled' => is_file($state . '/enabled'), 'relay' => $relay]);

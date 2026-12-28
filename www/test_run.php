@@ -17,8 +17,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $id = isset($_POST['id']) ? trim((string)$_POST['id']) : '';
-// Command ids are slugs; constrain hard before passing to the shell.
-if ($id === '' || !preg_match('/^[A-Za-z0-9._-]{1,120}$/', $id)) {
+// The id must be one of the saved controls, compared as-is (an id may contain
+// spaces or accents). cp_exec.sh checks the same list again.
+$cfg = json_decode((string)@file_get_contents("/home/fpp/media/plugindata/fpp-CrowdPlay/crowdplay.json"), true);
+$known = array_map('strval', array_column(is_array($cfg['commands'] ?? null) ? $cfg['commands'] : [], 'id'));
+if ($id === '' || !in_array($id, $known, true)) {
   echo json_encode(["ok" => false, "message" => "Save this control first, then Test."]);
   exit;
 }
@@ -29,6 +32,8 @@ if (!is_file($script)) {
   exit;
 }
 
+// escapeshellarg() drops non-ASCII bytes unless the locale is UTF-8.
+setlocale(LC_CTYPE, 'C.UTF-8', 'en_US.UTF-8');
 // Run it and capture the real exit code (0 = ran; 1 = not allow-listed / failed;
 // 2 = bad id; 124 = timed out). cp_exec logs detail to the plugin log.
 $cmd = "timeout 15 /bin/bash " . escapeshellarg($script) . " --test " . escapeshellarg($id)
@@ -40,7 +45,7 @@ if ($rc === 0) {
   echo json_encode(["ok" => true, "ran" => $id]);
 } else {
   $msg = ($rc === 1 || $rc === 2)
-    ? "Couldn't run it — Save this control first, then Test."
+    ? "FPP didn't run it — see plugin-fpp-CrowdPlay.log for the reason."
     : "Test timed out — is FPPD running?";
   echo json_encode(["ok" => false, "message" => $msg]);
 }
