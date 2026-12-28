@@ -167,7 +167,7 @@ $fold = [
   #cpWrap details.cp-fold>summary{cursor:pointer; display:flex; align-items:center; gap:10px; list-style:none}
   #cpWrap details.cp-fold>summary::-webkit-details-marker{display:none}
   #cpWrap details.cp-fold>summary>h2{margin-bottom:0 !important}
-  #cpWrap details.cp-fold>summary .cp-foldstate{margin-left:auto; font-size:.76rem; font-weight:600; color:var(--cp-muted); text-align:right; white-space:nowrap}
+  #cpWrap details.cp-fold>summary .cp-foldstate{margin-left:auto; font-size:.76rem; font-weight:600; color:var(--cp-muted); text-align:right}
   #cpWrap details.cp-fold>summary::after{content:"\25B8"; color:var(--cp-muted); flex:0 0 auto; transition:transform .15s}
   #cpWrap details.cp-fold[open]>summary::after{transform:rotate(90deg)}
   #cpWrap details.cp-fold[open]>summary{padding-bottom:.35rem}
