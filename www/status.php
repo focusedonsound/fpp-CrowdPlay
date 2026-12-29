@@ -1,7 +1,7 @@
 <?php
 // Read-only liveness endpoint for the settings page: is the poll loop actually
 // running, does the operator want it on, and how is the relay answering it
-// (relay.json, written by the running loop). Safe as GET - it changes nothing.
+// (relay.json, which the running loop keeps in RAM). Safe as GET - it changes nothing.
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
 
@@ -20,7 +20,7 @@ if ($pid > 0) {
 
 $relay = null;
 if ($running) {
-    $r = json_decode((string) @file_get_contents($state . '/relay.json'), true);
+    $r = json_decode((string) @file_get_contents('/dev/shm/fpp-CrowdPlay/relay.json'), true);
     if (is_array($r)) $relay = ['state' => (string) ($r['state'] ?? ''), 'reason' => (string) ($r['reason'] ?? ''),
                                 'since' => (int) ($r['since'] ?? 0)];
 }

@@ -11,6 +11,7 @@ source "${SELF}/scripts/cp_lib.sh"
 
 # End every poll loop and worker of ours, whichever version started them.
 cp_stop_daemon wait
+rm -rf "$CP_RUN_DIR"
 chown -f fpp:fpp "$CP_LOG_FILE" 2>/dev/null || true
 log "Stopped poll daemon."
 
@@ -31,8 +32,9 @@ rm -f "${CP_CFG_DIR}/.descriptions_json_sha256"   # left by v1.3.0 and older
 # FPP has already taken our commands back by now if it loaded them through
 # callbacks.sh. Only if they are still listed (installed before callbacks.sh
 # existed and fppd not restarted since) is a restart needed to clear them.
+# (set +u: FPP 10.0's scripts/common uses a variable it never set.)
 if curl -s --max-time 5 http://127.0.0.1/api/commands 2>/dev/null | grep -q '"CrowdPlay - Start"'; then
-    ( . "${FPPDIR:-/opt/fpp}/scripts/common" && setSetting restartFlag 1 ) >/dev/null 2>&1 || true
+    ( set +u; . "${FPPDIR:-/opt/fpp}/scripts/common" && setSetting restartFlag 1 ) >/dev/null 2>&1 || true
 fi
 
 log "fpp-CrowdPlay uninstalled. Your settings in plugindata/fpp-CrowdPlay/ were left intact."

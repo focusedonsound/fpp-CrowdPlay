@@ -16,6 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 $configFile = "/home/fpp/media/plugindata/fpp-CrowdPlay/crowdplay.json";
 require_once __DIR__ . "/cp_config_lock.php";
 require_once __DIR__ . "/cp_relay_sync.php";
+require_once __DIR__ . "/cp_fpp.php";
 
 function cpRespond($ok, $msg, $extra = []) {
   echo json_encode(array_merge(["status" => $ok ? "OK" : "ERROR", "message" => $msg], $extra));
@@ -54,8 +55,7 @@ function cpDefaultConfig() {
     "licenseKey" => "",
     "poll" => ["intervalSec" => 3],
     "commands" => [],
-    "location" => ["enabled" => false, "lat" => null, "lon" => null,
-                   "radiusM" => 300, "toleranceM" => 50, "onDenied" => "strict"],
+    "location" => ["enabled" => false, "radiusM" => 300, "toleranceM" => 50, "onDenied" => "strict"],
     "turnstileRequired" => false,
     // Global pause / kill switch (issue #6). Toggled by pause.php, never by the
     // main settings form, so the default load + array_replace_recursive preserve
@@ -65,7 +65,6 @@ function cpDefaultConfig() {
     "messages" => ["success" => "", "cooldown" => "", "viewerCooldown" => "",
                    "viewerCap" => "", "alreadyQueued" => "", "outsideHours" => "",
                    "paused" => "", "viewerDailyCap" => "", "viewerControlDailyCap" => ""],
-    "showTz" => "",
     "widget" => ["buttonColor" => "", "textColor" => "", "headline" => "", "hideBadge" => false],
   ];
 }
@@ -98,21 +97,15 @@ if (isset($_POST['intervalSec'])) {
   $iv = (int)$_POST['intervalSec'];
   $cfg['poll']['intervalSec'] = ($iv >= 1 && $iv <= 30) ? $iv : 3;
 }
-unset($cfg['poll']['mode'], $cfg['poll']['holdSec'], $cfg['fppApi'], $cfg['ui']);   // unused, left by older versions
+// Left by older versions. The time zone and the show's location are FPP's settings.
+unset($cfg['poll']['mode'], $cfg['poll']['holdSec'], $cfg['fppApi'], $cfg['ui'],
+      $cfg['showTz'], $cfg['location']['lat'], $cfg['location']['lon']);
 
 // ---- Location gate ----
 $cfg['location']['enabled']  = !empty($_POST['locEnabled']);
-// An emptied box removes the saved coordinate (it may be a home address).
-foreach (['lat' => ['locLat', 90, 'Latitude'], 'lon' => ['locLon', 180, 'Longitude']] as $k => [$field, $max, $name]) {
-  if (!isset($_POST[$field])) continue;
-  $v = trim((string)$_POST[$field]);
-  if ($v !== '' && (!is_numeric($v) || abs((float)$v) > $max))
-    cpRespond(false, "Not saved: $name must be a number between -$max and $max.");
-  $cfg['location'][$k] = ($v === '') ? null : (float)$v;
-}
-// Without coordinates the relay can't measure a distance and lets everyone in.
-if ($cfg['location']['enabled'] && (!isset($cfg['location']['lat']) || !isset($cfg['location']['lon'])))
-  cpRespond(false, "Not saved: location gating is on but has no coordinates. Enter the show's latitude and longitude, or turn location gating off.");
+// Without a location the relay can't measure a distance and lets everyone in.
+if ($cfg['location']['enabled'] && cpFppLocation() === null)
+  cpRespond(false, "Not saved: FPP has no location set, so location gating can't be on. Set it in FPP's Settings → Localization, or turn location gating off.");
 if (isset($_POST['locRadius']))    $cfg['location']['radiusM']    = max(0, (int)$_POST['locRadius']);
 if (isset($_POST['locTolerance'])) $cfg['location']['toleranceM'] = max(0, (int)$_POST['locTolerance']);
 if (isset($_POST['locOnDenied']))
@@ -144,15 +137,6 @@ foreach (["success", "cooldown", "viewerCooldown", "viewerCap", "alreadyQueued",
   $mv = isset($_POST["msg_$mk"]) ? (string)$_POST["msg_$mk"] : "";
   $mv = trim(preg_replace('/\s+/', ' ', strip_tags($mv)));
   $cfg['messages'][$mk] = cpTrunc($mv, 200);
-}
-
-// ---- Show time zone (for per-control schedules; premium) ----
-// Stored as an IANA name (e.g. "America/New_York"). Accept only a plausible
-// name so it can't smuggle anything into the relay payload; the relay re-checks
-// it against Intl and falls back to UTC if it's bogus.
-if (isset($_POST['showTz'])) {
-  $tz = trim((string)$_POST['showTz']);
-  $cfg['showTz'] = preg_match('#^[A-Za-z][A-Za-z0-9_+\-/]{1,63}$#', $tz) ? $tz : "";
 }
 
 // Sanitize one per-control schedule {days:[0..6], start:"HH:MM", end:"HH:MM"}.

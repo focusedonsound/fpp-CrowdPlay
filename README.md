@@ -32,6 +32,7 @@
 - [How It Works (Architecture)](#-how-it-works-architecture)
 - [The Visitor Press Flow](#-the-visitor-press-flow)
 - [The Security Story (Why This Is Safe)](#-the-security-story-why-this-is-safe)
+- [What Is Stored and Sent](#-what-is-stored-and-sent)
 - [Installation](#-installation)
 - [Configuration](#-configuration)
 - [Embedding the Button](#-embedding-the-button-anywhere)
@@ -76,7 +77,7 @@ It's built by a Christmas lighting enthusiast, for Christmas lighting enthusiast
 | 🛡️ Bot Protection | Optional per-show Cloudflare Turnstile check |
 | 🎨 Themed Widget | Custom button colors, headline, and badge removal (licensed) |
 | 🖼️ Custom Button Images | Upload a PNG / JPG / WEBP / GIF / **SVG** per control (licensed) |
-| 🗓️ Per-Control Scheduling | Limit a control to specific days & hours in your show's time zone (licensed) |
+| 🗓️ Per-Control Scheduling | Limit a control to specific days & hours in FPP's time zone (licensed) |
 | 🧮 Public Counters | Per-control year-over-year tallies ("234 cups of cocoa in 2025") you embed on your own site |
 | 📊 Detailed Analytics | Per-control counts over Today/Week/Month/Year windows, plus denial diagnostics (licensed) |
 | 🚀 Zero-Setup Hosting | Auto-generated Show ID + private key — a fresh install just works |
@@ -152,6 +153,34 @@ This is the heart of CrowdPlay, so it's worth being explicit:
 
 ---
 
+## 🔎 What Is Stored and Sent
+
+**On the player**, in `plugindata/fpp-CrowdPlay/`:
+
+- `crowdplay.json` — show name, private show key, license key, your controls and your CrowdPlay settings.
+- `counts.json` — how often each control ran. No visitor data.
+
+Both are readable only by FPP's own user, and both stay after an uninstall so a new install keeps your settings. While CrowdPlay runs, the relay's current status is kept in memory (`/dev/shm/fpp-CrowdPlay/`), not on the SD card.
+
+**From the player to the relay** (`crowdplay-relay.nscilingo.workers.dev`), always over an outbound HTTPS connection:
+
+| What | When |
+|---|---|
+| Show name and private show key | With every request |
+| License key; pause, bot protection and per-visitor limits; custom messages and widget appearance; FPP's time zone | When CrowdPlay starts, when you Save or pause, and when FPP's time zone or location changes |
+| Every control, **including those that aren't public**: ID, label, lane, cooldown, duration, public setting, button image, schedule and counter settings. Never the FPP command, its arguments or the preset name | Same |
+| The show's coordinates (from FPP), radius, tolerance and what to do when a visitor shares no position | Same, only while the location gate is on |
+| Press counts per control | After a press, only for controls with a public counter |
+| That a control has finished | After each press |
+| Button images you upload (they are public) | When you upload one |
+| The hash of a visitor you block or unblock | When you do it |
+
+**About visitors**, the relay records a hash of their IP address, the control they pressed and the time, to enforce the limits and to show you heavy users. The hash is SHA-256 with a secret salt per show; the address itself is not stored. Presses count for one hour and are then deleted at the next press or the next time you open the settings page. Daily totals per visitor are deleted after 3 days, the next time the plugin syncs. A blocked visitor stays blocked until you unblock them.
+
+That clean-up only runs while the show is in use. After you stop using CrowdPlay, the relay keeps what it last held until you ask for it to be deleted: [open an issue](https://github.com/focusedonsound/fpp-CrowdPlay/issues) with your show name (never your show key).
+
+---
+
 ## 📦 Installation
 
 1. In FPP, open **Content Setup → Plugin Manager**.
@@ -175,7 +204,7 @@ Everything lives on the plugin's settings page:
   - a **group/lane**, **cooldown**, **duration**, and whether it's **public-safe** (shown to visitors),
   - an optional **Public counter** (a noun like "cups of cocoa delivered", which windows to show, a starting count, and a copy-paste embed),
   - *(licensed)* an optional **button image** and a **⏰ schedule** (days/hours).
-- **Show time zone** — used for the per-control schedule and counter windows (defaults to your detected zone).
+- **Time zone** — schedules, nightly limits and counters use FPP's own time zone (**Settings → Localization**); there is nothing to set in CrowdPlay.
 - **Location gate**, **Bot protection**, **Widget appearance**, and **Counters & analytics** — see below.
 
 Hit **Save** and your settings apply to the relay instantly — no Stop/Start needed.
@@ -207,9 +236,10 @@ Want only the people *actually standing at your display* to trigger it? Turn on 
 - The widget reads the visitor's **GPS** (browser Geolocation, needs HTTPS — the hosted relay is HTTPS).
 - The relay checks the distance against your show's coordinates, server-side (haversine).
 - A visitor is allowed when `distance ≤ radius + min(their GPS accuracy, your tolerance)` — it adapts to real-world GPS drift while capping spoofed accuracy claims.
-- Pull your show's center straight from **FPP Settings → Localization** with one click, or enter lat/lon manually.
-- The gate can't be saved without your show's coordinates. Empty both boxes (with the gate off) to remove them.
-- Coordinates are used for the distance check only — they are **not retained**.
+- Your show's location is the one in **FPP Settings → Localization**. CrowdPlay keeps no copy, and follows a change within about a minute while it is running.
+- The gate can't be turned on until FPP has a location set.
+- While the gate is on, your show's coordinates are sent to the relay and kept there, along with the radius and tolerance. Turn the gate off and **Save** to remove them.
+- A visitor's position is used for the distance check only and is **not stored**.
 
 ---
 
@@ -234,7 +264,7 @@ CrowdPlay ships with an **optional per-show Cloudflare Turnstile** check (off by
 
 *(Licensed)* Limit a control to **specific days and/or hours** — e.g. *"the Snow Machine only runs Fri–Sun, 6–9 pm."* Click the button under **Schedule** on a command (it reads **Always** until you set one) and pick the days plus a start/end time.
 
-- Set a **Show time zone** once (it defaults to your detected zone); all windows are evaluated there and are **DST-correct**.
+- All windows are evaluated in **FPP's time zone** (Settings → Localization) and are **DST-correct**.
 - **Overnight windows** (e.g. 10 pm–2 am) are supported.
 - Outside its window, visitors see the button **disabled with a "Back &lt;when&gt;" note** (e.g. *"Back Fri 5:00 pm"*) rather than it vanishing — and the relay **refuses the press server-side**, so the schedule can't be bypassed.
 - Leave a control on **"Always"** for no restriction.
@@ -277,7 +307,6 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
   "licenseKey": "",                               // blank = Free tier
   "upgradeUrl": "",                               // optional "Details" link shown next to the license field
   "poll": { "intervalSec": 3 },  // seconds between outbound polls
-  "showTz": "America/New_York",                    // time zone for per-control schedules
   "commands": [
     {
       "id": "wave",
@@ -291,7 +320,7 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
       "image": "/img/My%20Show/<hash>.svg",        // licensed: relay-hosted button image (optional)
       "schedule": {                                // licensed: day/hour window (optional; omit = always)
         "days": [5, 6, 0],                         //   0=Sun..6=Sat; omit/empty = any day
-        "start": "18:00",                          //   "HH:MM" local to showTz; start>end = overnight
+        "start": "18:00",                          //   "HH:MM" in FPP's time zone; start>end = overnight
         "end": "21:00"
       },
       "counter": {                                 // optional public counter (free)
@@ -305,7 +334,6 @@ Everything about obtaining a license lives **off the plugin** — the plugin its
   ],
   "location": {
     "enabled": false,
-    "lat": null, "lon": null,
     "radiusM": 300, "toleranceM": 50,
     "onDenied": "strict"
   },

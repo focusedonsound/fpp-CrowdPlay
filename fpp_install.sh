@@ -56,7 +56,7 @@ source "$SELF/scripts/cp_lib.sh"
 # running, so this also covers v1.2.0 and older, which kept poll.pid in the
 # plugin folder. It is started again at the end of this script if it was on.
 cp_stop_daemon wait
-rm -f "${STATE_DIR}/poll.pid" "${STATE_DIR}/poll.lock" "${STATE_DIR}/poll.resp" 2>/dev/null || true
+rm -f "${STATE_DIR}/poll.pid" "${STATE_DIR}/poll.lock" "${STATE_DIR}"/poll.resp* "${STATE_DIR}"/relay.json* 2>/dev/null || true
 
 # One-time migration from the old state location (plugin folder) to plugindata:
 # carry over the 'enabled' flag, everything else there is transient.
@@ -94,11 +94,26 @@ if [[ ! -f "$CFG_FILE" ]]; then
   "licenseKey": "",
   "poll": { "intervalSec": 3 },
   "commands": [],
-  "location": { "enabled": false, "lat": null, "lon": null, "radiusM": 300, "toleranceM": 50, "onDenied": "strict" }
+  "location": { "enabled": false, "radiusM": 300, "toleranceM": 50, "onDenied": "strict" }
 }
 JSON
   chmod 600 "$CFG_FILE" 2>/dev/null || true
   log "Seeded default config at $CFG_FILE (showId=${SHOW_ID})"
+fi
+
+# v1.3.2 and older kept their own copy of the show's coordinates and time zone.
+# FPP's settings are used now, so remove the copies (§3.9).
+if jq -e 'has("showTz") or ((.location // {}) | has("lat") or has("lon"))' "$CFG_FILE" >/dev/null 2>&1; then
+  (
+    flock -w 5 9 || exit 0
+    TMP="$(mktemp "${CFG_FILE}.XXXXXX")" || exit 0
+    if jq 'del(.showTz, .location.lat, .location.lon)' "$CFG_FILE" > "$TMP" && [[ -s "$TMP" ]]; then
+      chmod 600 "$TMP" && mv -f "$TMP" "$CFG_FILE"
+      log "The time zone and show location now come from FPP (Settings > Localization); removed CrowdPlay's own copies."
+    else
+      rm -f "$TMP"
+    fi
+  ) 9>>"${CFG_FILE}.lock" || true
 fi
 
 # Make scripts executable (fppd runs command scripts via execve).

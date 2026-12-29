@@ -17,6 +17,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./cp_lib.sh
 source "${HERE}/cp_lib.sh"
 cp_ensure_dirs
+cp_ensure_run_dir
 
 RUNNING=1
 CURL_PID=""
@@ -47,7 +48,7 @@ fi
 echo $$ > "$CP_PID_FILE"
 
 POLL_TIMEOUT=15           # network ceiling; the relay answers immediately (short-poll)
-CP_CODE_TMP="${CP_RESP_TMP}.code"
+FPP_CHECK_SEC=60          # how often to look for a changed time zone or location in FPP
 
 # Seconds since boot. Used for every delay here instead of the date, because a
 # player with no clock battery can jump by years when it first gets the time.
@@ -91,8 +92,9 @@ RELAY_KEY=""
 PROBLEM_LOGGED=0
 declare -A LOGGED_AT=()
 cp_relay_state() {   # <key> <state> <reason>
-    [[ "$1" != "$RELAY_KEY" ]] || return 0
+    [[ "$1" != "$RELAY_KEY" || ! -f "$CP_RELAY_FILE" ]] || return 0
     RELAY_KEY="$1"
+    cp_ensure_run_dir
     jq -cn --arg s "$2" --arg r "$3" '{state: $s, reason: $r, since: (now | floor)}' \
         > "${CP_RELAY_FILE}.tmp" 2>/dev/null && mv -f "${CP_RELAY_FILE}.tmp" "$CP_RELAY_FILE"
     cp_now
@@ -112,6 +114,8 @@ REG_KEY=""; REG_STATE=""; REG_REASON=""
 POLL_OK=1                          # did the last poll get a proper answer?
 BACKOFF=2
 PAUSE_NOTED=0
+FPP_AT=0                           # next check of FPP's time zone and location
+NOLOC_NOTED=0
 
 while [[ $RUNNING -eq 1 ]]; do
     # Pick up saved settings (show rename, pause, limits, interval) at once.
@@ -125,12 +129,27 @@ while [[ $RUNNING -eq 1 ]]; do
         REG_OK=0; REG_AT=0; REG_WAIT=5; POLL_OK=1; BACKOFF=2; PAUSE_NOTED=0
     fi
 
+    # Follow FPP's time zone and location: register again when they change.
+    cp_now
+    if [[ $REG_OK -eq 1 ]] && (( NOW >= FPP_AT )); then
+        FPP_AT=$(( NOW + FPP_CHECK_SEC ))
+        if cp_fpp_localization && [[ "${CP_FPP_TZ}|${CP_FPP_LAT}|${CP_FPP_LON}" != "$CP_REG_LOC" ]]; then
+            cp_log "poll: FPP's time zone or location changed - updating the relay"
+            REG_OK=0; REG_AT=0; REG_WAIT=5
+        fi
+    fi
+
     # Register until the relay accepts, backing off 5s..5min. While polls are
     # failing there is no point trying; the first good poll retries it at once.
     cp_now
     if [[ $REG_OK -eq 0 && $POLL_OK -eq 1 ]] && (( NOW >= REG_AT )); then
         if cp_relay_register; then
-            REG_OK=1
+            REG_OK=1; FPP_AT=$(( NOW + FPP_CHECK_SEC ))
+            if [[ -n "$CP_FPP_LAT" || "$(cp_cfg '.location.enabled')" != "true" ]]; then NOLOC_NOTED=0
+            elif [[ $NOLOC_NOTED -eq 0 ]]; then
+                cp_log "poll: location gating is on but FPP has no location, so visitors are NOT being checked. Set it in FPP's Settings > Localization."
+                NOLOC_NOTED=1
+            fi
         elif [[ $RUNNING -eq 1 ]]; then
             REG_KEY="$CP_DIAG_KEY"; REG_STATE="$CP_DIAG_STATE"; REG_REASON="$CP_DIAG_REASON"
             cp_relay_state "$REG_KEY" "$REG_STATE" "$REG_REASON"
@@ -142,22 +161,23 @@ while [[ $RUNNING -eq 1 ]]; do
 
     # Interruptible short-poll: ask the relay to answer immediately (hold=0) so
     # its Durable Object can go idle between polls (idle DOs aren't billed for
-    # duration). curl runs in the background and we wait on it, so a Stop aborts
-    # the request at once; nothing is dispatched once a Stop has been seen.
-    : > "$CP_RESP_TMP" 2>/dev/null || true
-    curl -sS --max-time "$POLL_TIMEOUT" -G \
+    # duration). The answer is read through a pipe, so a poll writes no file at
+    # all. curl runs in the background, so a Stop aborts the request at once;
+    # nothing is dispatched once a Stop has been seen.
+    exec {POLL_FD}< <(exec curl -sS --max-time "$POLL_TIMEOUT" -G \
          -H "X-CrowdPlay-Show: ${SHOW_ID}" \
          -H @"$CP_HDR" \
-         -o "$CP_RESP_TMP" -w '%{http_code}' \
+         -w '\n%{http_code}' \
          --data-urlencode "show=${SHOW_ID}" --data "hold=0" \
-         "${RELAY_URL%/}/api/poll" 2>/dev/null >"$CP_CODE_TMP" 9>&- &
+         "${RELAY_URL%/}/api/poll" 2>/dev/null 9>&-)
     CURL_PID=$!
+    RESP=""; IFS= read -r -d '' RESP <&"$POLL_FD"
+    exec {POLL_FD}<&-
     wait "$CURL_PID" 2>/dev/null; rc=$?
     CURL_PID=""
     [[ $RUNNING -eq 1 ]] || break        # Stop requested during the poll -> no dispatch
 
-    RESP="$(cat "$CP_RESP_TMP" 2>/dev/null)"
-    HTTP="$(cat "$CP_CODE_TMP" 2>/dev/null)"
+    HTTP="${RESP##*$'\n'}"; RESP="${RESP%$'\n'*}"     # the status is the last line
 
     # A good answer is a JSON list of command ids, usually empty. Anything else
     # (an error object, a sign-in page) is a relay problem, never a command id.
@@ -231,5 +251,5 @@ if (( ${#WORKER_PIDS[@]} > 0 )); then
     for p in "${WORKER_PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
 fi
 cp_keyfile_cleanup
-rm -f "$CP_PID_FILE" "$CP_RESP_TMP" "$CP_CODE_TMP" "$CP_RELAY_FILE"
+rm -f "$CP_PID_FILE" "$CP_RELAY_FILE"
 cp_log "poll: stopped"

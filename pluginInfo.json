@@ -2,7 +2,7 @@
   "repoName": "fpp-CrowdPlay",
   "name": "CrowdPlay",
   "author": "Nick Scilingo",
-  "description": "Put the show in their hands. Let your website visitors trigger your FPP Commands - play an effect on a prop, run a snow machine, fire a finale - from a button you embed in your own site or your Remote Falcon page, without ever exposing your show player to the internet. The plugin never opens an inbound port: it polls a hosted relay (crowdplay-relay.nscilingo.workers.dev) outbound and runs only the commands you explicitly allow, each with its own resource lane and cooldown. A control does whatever its FPP command does: an effect plays on top of the show, but a command like Start Playlist or Stop Now interrupts it. Visitor requests are gated at the relay with bot protection and rate limiting, and an optional on-site location gate can require a visitor to be within a set distance of the show. Each control can also keep a public counter (\"234 cups of cocoa delivered in 2025, 1,204 in 2026\") that you embed on your own site. The hosted relay is free to use (up to 3 controls and 30 presses/hour per show, plus the public counters); an optional license key, validated at the relay, raises those limits and enables a themed widget, per-control button images, removal of the \"Powered by CrowdPlay\" badge, and detailed analytics.",
+  "description": "Put the show in their hands. Let your website visitors trigger your FPP Commands - play an effect on a prop, run a snow machine, fire a finale - from a button you embed in your own site or your Remote Falcon page, without ever exposing your show player to the internet. The plugin never opens an inbound port: it polls a hosted relay (crowdplay-relay.nscilingo.workers.dev) outbound and runs only the commands you explicitly allow, each with its own resource lane and cooldown. A control does whatever its FPP command does: an effect plays on top of the show, but a command like Start Playlist or Stop Now interrupts it. When a visitor presses a button, their request goes to the relay, which records a scrambled form (a hash) of their IP address, the control they pressed and the time, to limit how often each person can press. An optional location gate can require a visitor to be near the show; the relay then compares the visitor's position, which it doesn't store, with your show's location, which it does. Each control can also keep a public counter (\"234 cups of cocoa delivered in 2025, 1,204 in 2026\") that you embed on your own site. The hosted relay is free to use (up to 3 controls and 30 presses/hour per show, plus the public counters); an optional license key, validated at the relay, raises those limits and enables a themed widget, per-control button images, removal of the \"Powered by CrowdPlay\" badge, and detailed analytics.",
   "homeURL": "https://github.com/focusedonsound/fpp-CrowdPlay",
   "srcURL": "https://github.com/focusedonsound/fpp-CrowdPlay.git",
   "bugURL": "https://github.com/focusedonsound/fpp-CrowdPlay/issues",
@@ -12,46 +12,46 @@
   "minMemoryMB": 256,
   "minCpuCores": 1,
   "privacy": {
-    "summary": "Visitors trigger FPP Commands you choose, through a hosted relay. The plugin polls the relay outbound and runs allowlisted commands locally; your show player is never reachable from the internet.",
+    "summary": "Visitors press buttons on your website to run FPP Commands you choose. Presses go to a hosted relay, which this player checks every few seconds; nobody can connect to your player directly.",
     "sends": [
       {
         "to": "crowdplay-relay.nscilingo.workers.dev (the hosted CrowdPlay relay)",
-        "what": "Show ID, show and license keys, control list, settings, location if gated, counts, visitor blocks.",
+        "what": "Show name and keys, controls, settings, show location if gated, counts, visitors you block.",
         "why": "to queue and limit visitor presses, check the license, and show public counters",
         "alwaysOn": true
       }
     ],
     "collects": [
       {
-        "what": "Relay URL, show ID, a private show key, and license key.",
+        "what": "Show name, private show key and license key.",
         "about": "operator",
         "keptDays": null,
         "canDelete": false,
-        "where": "plugindata/fpp-CrowdPlay/crowdplay.json (mode 600)"
+        "where": "plugindata/fpp-CrowdPlay/crowdplay.json"
       },
       {
-        "what": "Your exposed-command allowlist and location-gate settings (coordinates, radius, tolerance).",
+        "what": "The controls you set up and your other CrowdPlay settings.",
         "about": "operator",
         "keptDays": null,
         "canDelete": false,
-        "where": "plugindata/fpp-CrowdPlay/crowdplay.json (mode 600)"
+        "where": "plugindata/fpp-CrowdPlay/crowdplay.json"
       },
       {
         "what": "Press counts per control, for counters (daily counts about 70 days, yearly totals kept).",
         "about": "operator",
         "keptDays": null,
         "canDelete": false,
-        "where": "plugindata/fpp-CrowdPlay/counts.json (mode 600)"
+        "where": "plugindata/fpp-CrowdPlay/counts.json"
       },
       {
-        "what": "Visitor presses: salted hash of the visitor's IP address, the control and the time.",
+        "what": "Button presses: a scrambled form of the visitor's IP address, the control and the time.",
         "about": "visitors",
         "keptDays": null,
         "canDelete": false,
-        "where": "the CrowdPlay relay (retention is under Other)"
+        "where": "the CrowdPlay relay (see Other for how long)"
       },
       {
-        "what": "Your list of blocked visitors, as salted hashes of their IP addresses.",
+        "what": "Visitors you block, as a scrambled form of their IP address.",
         "about": "visitors",
         "keptDays": null,
         "canDelete": true,
@@ -63,11 +63,11 @@
     "systemChanges": [
       {
         "kind": "service",
-        "what": "Background poll loop, started and stopped by CrowdPlay - Start/Stop, that runs your allowed FPP commands."
+        "what": "A background program, turned on and off by CrowdPlay - Start/Stop, that runs the FPP Commands you allow."
       }
     ],
     "closedCode": false,
-    "other": "In detail, the plugin sends to the relay: the Show ID and a private show key (as an auth header) on register/poll/complete; the license key when validating; command-allowlist metadata (labels, lanes, cooldowns, durations, public-safe flags) at registration; your show coordinates/radius/tolerance only if you enable the location gate; your anti-abuse and display settings when you change them (per-visitor cooldown/hourly/daily limits, a global pause/kill switch, custom visitor-facing messages, widget theme, show timezone, and per-control availability schedules); outbound short-poll requests; command-completion reports; per-control press-count (analytics) requests while the settings page is open; any button image you upload for a control, which the relay stores and serves publicly under crowdplay-relay.nscilingo.workers.dev/img/ so it can appear on the embedded widget; and, when you enable a control's public counter, aggregate per-control execution counts (daily buckets and per-year totals - just numbers, no visitor data) that the plugin keeps locally in plugindata/fpp-CrowdPlay/counts.json and mirrors to the relay so the public counter matches your own number. The plugin opens no inbound port and runs no listener of its own (remoteAccess: none); all control is mediated by the hosted relay at crowdplay-relay.nscilingo.workers.dev, which the plugin reaches only by outbound polling. That relay (queue, rate limiting, bot protection, license validation) is a separate hosted service and is not part of this plugin. The plugin enforces its command allowlist locally: the relay can only ask it to run commands you have explicitly configured, never arbitrary ones. If you enable the location gate, your show's coordinates (latitude/longitude, radius, tolerance) are sent to the relay at registration, because the distance check runs at the relay against the visitor's browser-reported coordinates - the show player is never reachable from a visitor's browser. Those visitor coordinates are used only for the distance check and are not stored by the plugin. For anti-abuse limits and the optional owner moderation panel, the relay identifies a visitor by a SALTED hash of their IP address (SHA-256 of a per-show secret salt plus the IP), computed at the relay; the raw IP is never written to storage and the salt makes the hash infeasible to reverse to an address. The owner moderation panel shows recent heavy visitors and your blocklist only as these short salted-hash labels, and the plugin sends and receives only those hashes when you block or unblock - never a raw visitor address. The settings page fetches both lists (recent visitors and your blocklist) from the relay each time it opens. How long the relay keeps visitor data: individual presses count for one hour and are deleted at the next press or the next time you open the settings page; per-visitor daily totals are deleted after 3 days, the next time the plugin syncs its settings or counts; a blocked visitor stays on the blocklist until you press Unblock. This clean-up runs only while the show is in use, so after you stop using or uninstall CrowdPlay the relay keeps whatever it last held, including the blocklist, until you ask for it to be deleted. To have everything the relay holds for your show deleted, at any time including after uninstalling, open an issue at https://github.com/focusedonsound/fpp-CrowdPlay/issues with your Show name (it is public; never post your show key). Uninstalling leaves plugindata/fpp-CrowdPlay/ in place so reinstalling keeps your settings."
+    "other": "Button images you upload are public. The relay deletes presses after about an hour and daily totals per visitor after 3 days, but only while the show is in use. After you stop using CrowdPlay it keeps what it last held, including blocked visitors, until you ask for it to be deleted: open an issue at https://github.com/focusedonsound/fpp-CrowdPlay/issues with your show name. Uninstalling keeps your settings on the player."
   },
   "versions": [
     {

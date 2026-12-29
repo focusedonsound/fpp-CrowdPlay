@@ -15,7 +15,11 @@ $loc        = $cfg['location'] ?? [];
 $widget     = $cfg['widget']   ?? [];
 $hideBadge  = !empty($widget['hideBadge']);
 $commands   = $cfg['commands']  ?? [];
-$showTz     = $cfg['showTz']    ?? '';
+// The time zone and the show's location are FPP's own settings; only shown here.
+require_once __DIR__ . '/cp_fpp.php';
+$fppLoc     = cpFppLocation();
+$fppTz      = (string)($settings['TimeZone'] ?? date_default_timezone_get());
+$fppLocUrl  = '/settings.php#settings-localization';
 // Per-visitor anti-abuse limits. New installs default to a moderate setting
 // (90s between a visitor's presses, 15/hr); existing configs without the key
 // show those same starting values until saved.
@@ -69,7 +73,7 @@ $fairOn = array_filter([$vlCooldown > 0 ? (int)$vlCooldown . 's' : '', $vlCap > 
   $vlDaily > 0 ? (int)$vlDaily . '/night' : '', $vlCtrlDay > 0 ? (int)$vlCtrlDay . '/control/night' : '']);
 $fold = [
   'loc'  => empty($loc['enabled']) ? 'off'
-              : (isset($loc['lat'], $loc['lon']) ? 'on · ' . (int)($loc['radiusM'] ?? 300) . 'm' : 'not working: no coordinates'),
+              : ($fppLoc !== null ? 'on · ' . (int)($loc['radiusM'] ?? 300) . 'm' : 'not working: FPP has no location'),
   'fair' => $fairOn ? implode(' · ', $fairOn) : 'off',
   'bot'  => !empty($cfg['turnstileRequired']) ? 'on' : 'off',
   'wg'   => $widgetCustom ? 'custom' : 'default',
@@ -234,20 +238,16 @@ $fold = [
       <summary class="card-body cp-foldsum">
       <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.3"/></svg>Location gating</h2><span class="cp-foldstate"><?= $h($fold['loc']) ?></span></summary>
       <div class="card-body cp-foldbody">
-      <p class="cp-sub">Optionally require a visitor to be near the show. Checked at the relay from the visitor's device; coordinates aren't stored.</p>
+      <p class="cp-sub">Optionally require a visitor to be near the show. The visitor's phone or browser sends its position to the relay, which compares it with the show's location. The visitor's position isn't stored.</p>
       <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="locEnabled" name="locEnabled" <?= !empty($loc['enabled']) ? 'checked' : '' ?>>
+        <input class="form-check-input" type="checkbox" id="locEnabled" name="locEnabled" <?= !empty($loc['enabled']) ? 'checked' : ($fppLoc === null ? 'disabled' : '') ?>>
         <label class="form-check-label fw-semibold" for="locEnabled">Require visitors to be near the show</label>
       </div>
-      <div class="cp-inline mt-3">
-        <div style="flex:1 1 150px"><label class="form-label fw-semibold small mb-1" for="locLat">Latitude</label>
-          <input type="text" class="form-control" id="locLat" name="locLat" value="<?= $h($loc['lat'] ?? '') ?>"></div>
-        <div style="flex:1 1 150px"><label class="form-label fw-semibold small mb-1" for="locLon">Longitude</label>
-          <input type="text" class="form-control" id="locLon" name="locLon" value="<?= $h($loc['lon'] ?? '') ?>"></div>
-        <button type="button" class="btn btn-secondary" onclick="cpUseFppLocation()">Use FPP's location</button>
-        <button type="button" class="btn btn-secondary" onclick="cpUseMyLocation()">Use my location</button>
-      </div>
-      <p class="cp-sub mt-2">&ldquo;Use FPP's location&rdquo; pulls the coordinates FPP already has in <strong>Settings &rarr; Localization</strong> (works here on FPP's HTTP page). &ldquo;Use my location&rdquo; reads this device's GPS but needs an HTTPS page. You can also <a href="https://www.google.com/maps" target="_blank" rel="noopener">look up your coordinates</a> (right-click your spot in Google Maps) and type them in.</p>
+      <?php if ($fppLoc !== null): ?>
+      <p class="cp-sub mt-2">While this is on, your show's location (<strong><?= $h($fppLoc[0] . ', ' . $fppLoc[1]) ?></strong>) is sent to the relay and kept there. It comes from FPP: change it in <a href="<?= $h($fppLocUrl) ?>">Settings &rarr; Localization</a> and CrowdPlay follows within about a minute.</p>
+      <?php else: ?>
+      <div class="alert alert-warning py-2 px-3 mt-2" style="font-size:.85rem">FPP has no location set, so visitors can't be checked<?= empty($loc['enabled']) ? ' and this can&rsquo;t be turned on' : ' and everyone is let in' ?>. Set the latitude and longitude in FPP's <a href="<?= $h($fppLocUrl) ?>">Settings &rarr; Localization</a>, then reload this page. While location gating is on, they are sent to the relay and kept there.</div>
+      <?php endif; ?>
       <div class="cp-grid2">
         <div><label class="form-label fw-semibold small mb-1" for="locRadius">Allowed radius (m)</label>
           <input type="number" class="form-control" id="locRadius" name="locRadius" min="0" value="<?= $h($loc['radiusM'] ?? 300) ?>"></div>
@@ -272,7 +272,7 @@ $fold = [
         // to BOTH the label and the input box so a hover over either shows it.
         $tipCooldown = 'The shortest time one visitor must wait between their own presses, across all your controls. Stops rapid repeat-tapping. 0 turns it off.';
         $tipCap      = 'The most presses one visitor can make in any rolling 60-minute window, across all your controls. 0 turns it off.';
-        $tipDaily    = 'The most presses one visitor can make in a single show night, across all controls. Resets daily in your show time zone. 0 turns it off.';
+        $tipDaily    = 'The most presses one visitor can make in a single show night, across all controls. Resets at midnight in FPP\'s time zone. 0 turns it off.';
         $tipCtrlDay  = 'The most presses one visitor can make on a single control per night. Lets them spread presses across controls but not spam just one. 0 turns it off.';
       ?>
       <div class="cp-grid2 mt-2">
@@ -291,7 +291,7 @@ $fold = [
           <span class="cp-help-text" hidden><?= $h($tipCtrlDay) ?></span>
           <input type="number" class="form-control" id="vlControlDaily" name="vlControlDaily" min="0" max="100000" value="<?= $h($vlCtrlDay) ?>"></div>
       </div>
-      <p class="cp-sub mt-2 mb-0">The per-night budgets reset each day in your <strong>Show time zone</strong> (set under Exposed commands).</p>
+      <p class="cp-sub mt-2 mb-0">The per-night budgets reset at midnight in FPP&rsquo;s time zone (<?= $h($fppTz) ?>).</p>
     </div></details>
 
     <!-- Bot protection -->
@@ -309,26 +309,11 @@ $fold = [
     <!-- Commands -->
     <section class="card mb-3" id="cpCardCmd"><div class="card-body">
       <h2 class="h6 fw-bold d-flex align-items-center gap-2 mb-1"><svg class="cp-ci" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M7 9h6M7 13h10"/></svg>Exposed commands</h2>
-      <p class="cp-sub">Only commands you add here can be triggered. For each one, pick a <b>Command Preset</b> you built in FPP (Content&nbsp;Setup&nbsp;&rarr;&nbsp;Command&nbsp;Presets &mdash; easiest, no JSON) or a raw FPP command with its arguments. What you pick stays on this player &mdash; the relay only learns the label, lane, cooldown, duration and (optional) button image.</p>
+      <p class="cp-sub">Only commands you add here can be triggered. For each one, pick a <b>Command Preset</b> you built in FPP (Content&nbsp;Setup&nbsp;&rarr;&nbsp;Command&nbsp;Presets &mdash; easiest, no JSON) or a raw FPP command with its arguments. The FPP command, its arguments and the preset name stay on this player. The relay is sent the rest of each control, public or not: its ID, label, lane, cooldown, duration, public setting, button image, schedule and counter settings.</p>
       <div id="cpCmdBody" class="cp-cmds"></div>
       <button type="button" class="btn btn-outline-primary w-100 mt-3" onclick="cpAddRow()">+ Add command</button>
       <p class="cp-sub mt-3 mb-0">Without a license key, a show can expose up to <b>3</b> controls and take <b>30</b> presses per hour (shared across all controls). A license key raises both limits. <b>Custom button images</b> are a licensed feature &mdash; add a PNG/JPG/WEBP/GIF (max 512&nbsp;KB) per control; free shows show plain text buttons.</p>
-      <div class="d-flex align-items-center gap-2 flex-wrap mt-3">
-        <label class="form-label fw-semibold small mb-0" for="showTz">Show time zone</label>
-        <?php
-          $tzList = ['America/New_York','America/Chicago','America/Denver','America/Phoenix',
-                     'America/Los_Angeles','America/Anchorage','Pacific/Honolulu','America/Toronto',
-                     'America/Halifax','America/Puerto_Rico','Europe/London','Europe/Paris',
-                     'Europe/Berlin','Australia/Sydney','Pacific/Auckland','UTC'];
-          if ($showTz !== '' && !in_array($showTz, $tzList, true)) array_unshift($tzList, $showTz);
-        ?>
-        <select class="form-select form-select-sm" id="showTz" name="showTz" style="max-width:260px">
-          <?php foreach ($tzList as $tz): ?>
-            <option value="<?= $h($tz) ?>" <?= ($showTz === $tz ? 'selected' : '') ?>><?= $h($tz) ?></option>
-          <?php endforeach; ?>
-        </select>
-        <span class="cp-muted small">Used for the per-control <b>Schedule</b> windows above.</span>
-      </div>
+      <p class="cp-sub mt-3 mb-0">Schedules use FPP&rsquo;s time zone: <strong><?= $h($fppTz) ?></strong>. Change it in <a href="<?= $h($fppLocUrl) ?>">Settings &rarr; Localization</a>.</p>
     </div></section>
 
     <!-- Widget appearance (premium) -->
@@ -536,7 +521,7 @@ function cpRow(c = {}) {
       + CP_FLD('', 'Schedule',
           '<span class="cp-schedcell"><input type="hidden" class="f-sched">'
             + '<button type="button" class="btn btn-sm btn-outline-secondary f-schedbtn" title="Set days/hours this control is available" style="white-space:nowrap">Always</button></span>',
-          'Optional (premium): limit this control to certain days/hours. Outside its window visitors see it disabled with a &quot;Back &lt;when&gt;&quot; note. Times use the Show time zone below.')
+          'Optional (premium): limit this control to certain days/hours. Outside its window visitors see it disabled with a &quot;Back &lt;when&gt;&quot; note. Times use FPP&rsquo;s time zone, shown below.')
       + CP_FLD('', 'Image',
           '<div class="cp-imgwrap">'
             + '<img class="f-imgprev" alt="" style="display:none">'
@@ -659,7 +644,7 @@ function cpImgWire(tr){
 
 // ---- Per-control schedule (premium). A small popover edits days + a start/end
 // time; the result is stored as JSON in the row's hidden .f-sched input and
-// summarised on the button. Times use the show time zone chosen below; the
+// summarised on the button. Times are in FPP's time zone; the
 // relay enforces the window (and the premium gate) server-side.
 function cpT(hm){ const m=/^(\d{1,2}):(\d{2})$/.exec(hm||''); if(!m) return hm||''; let h=+m[1],mi=+m[2]; const ap=h<12?'a':'p'; let hh=h%12; if(hh===0)hh=12; return hh+(mi?(':'+(mi<10?'0'+mi:mi)):'')+ap; }
 function cpDaysLabel(days){ const D=['Su','Mo','Tu','We','Th','Fr','Sa']; const s=days.slice().sort((a,b)=>a-b);
@@ -846,53 +831,6 @@ async function cpTogglePause(){
   }catch(e){ msg('Network error changing pause state', true); }
   finally{ btn.disabled=false; }
 }
-
-function cpUseMyLocation(){
-  if(!navigator.geolocation){ msg('This browser has no geolocation.', true); return; }
-  // FPP's settings page is served over plain HTTP; browsers only expose
-  // geolocation on a secure context (HTTPS or localhost), so this button
-  // can't work from a LAN IP. Guide the user to manual entry instead.
-  if(window.isSecureContext === false){
-    msg('Your browser blocks location on this non-HTTPS page. Enter latitude/longitude by hand below — use the "look it up" link.', true);
-    return;
-  }
-  msg('Getting location…');
-  navigator.geolocation.getCurrentPosition(
-    p=>{ document.getElementById('locLat').value=p.coords.latitude.toFixed(6);
-         document.getElementById('locLon').value=p.coords.longitude.toFixed(6); msg('Location captured ✓'); },
-    err=>{
-      const m = (err&&err.code===1)?'permission denied':(err&&err.code===2)?'position unavailable':(err&&err.code===3)?'timed out':'unknown error';
-      msg('Could not get location ('+m+'). On a non-HTTPS page browsers often block this — enter latitude/longitude by hand below.', true);
-    },
-    {enableHighAccuracy:true,timeout:10000});
-}
-
-// Pull the show's coordinates from FPP Settings > Localization. The plugin page
-// is served BY FPP, so these requests are same-origin and work over plain HTTP
-// (unlike browser geolocation). FPP returns {name,value,...}; lat/lon are .value.
-function cpFetchFppLatLon(){
-  return Promise.all([
-    fetch('/api/settings/Latitude',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}),
-    fetch('/api/settings/Longitude',{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;})
-  ]).then(function(a){
-    var lat=parseFloat(a[0]&&a[0].value), lon=parseFloat(a[1]&&a[1].value);
-    if(!isFinite(lat)||!isFinite(lon)||(lat===0&&lon===0)) return null;
-    return {lat:lat, lon:lon};
-  });
-}
-function cpUseFppLocation(){
-  msg('Reading FPP location…');
-  cpFetchFppLatLon().then(function(c){
-    if(!c){ msg('Could not read FPP’s location. Set it in FPP Settings → Localization, or enter coordinates by hand.', true); return; }
-    document.getElementById('locLat').value=c.lat.toFixed(6);
-    document.getElementById('locLon').value=c.lon.toFixed(6);
-    msg('Filled from FPP Settings → Localization ✓');
-  });
-}
-// The page never fills in the operator's coordinates on its own - they are a
-// potential home address and must not be sent to the relay unless the owner
-// turns the location gate on and explicitly populates them with the "Use FPP's
-// location" / "Use my location" buttons above (privacy guideline §14.2/§14.3).
 
 function cpEmbedBase(){ return document.getElementById('relayUrl').value.trim().replace(/\/+$/,''); }
 // Mirror save.php's id derivation so the embed's cmd id matches what the relay
@@ -1119,19 +1057,6 @@ async function cpBlock(btn){
 }
 
 (EXISTING.length ? EXISTING : [{}]).forEach(cpAddRow);
-// Default the Show time zone to the operator's own zone when none is saved yet
-// (they're almost always configuring from near the show). Add it to the list if
-// the browser reports one we don't already offer.
-<?php if ($showTz === ''): ?>
-try{
-  const tzSel=document.getElementById('showTz');
-  const tz=(Intl.DateTimeFormat().resolvedOptions().timeZone)||'';
-  if(tzSel && tz){
-    if(![].some.call(tzSel.options, o=>o.value===tz)){ const o=document.createElement('option'); o.value=tz; o.textContent=tz; tzSel.insertBefore(o, tzSel.firstChild); }
-    tzSel.value=tz;
-  }
-}catch(e){}
-<?php endif; ?>
 cpLoadFppCommands();
 cpLoadPresets();
 cpUpdateEmbed();

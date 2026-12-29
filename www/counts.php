@@ -15,15 +15,13 @@ $counts = is_file($countsFile) ? json_decode(@file_get_contents($countsFile), tr
 if (!is_array($cfg))    $cfg = [];
 if (!is_array($counts)) $counts = [];
 
-$tz          = (string)($cfg['showTz'] ?? '');
 $commandsCfg = $cfg['commands'] ?? [];
 $daily       = is_array($counts['daily']  ?? null) ? $counts['daily']  : [];
 $yearly      = is_array($counts['yearly'] ?? null) ? $counts['yearly'] : [];
 
-// "Now" in the show timezone, so day/week/month/year boundaries match the relay.
-try { $zone = $tz !== '' ? new DateTimeZone($tz) : new DateTimeZone('UTC'); }
-catch (Exception $e) { $zone = new DateTimeZone('UTC'); }
-$now         = new DateTime('now', $zone);
+// "Now" in FPP's time zone (its config.php makes that PHP's default), so
+// day/week/month/year boundaries match the relay.
+$now         = new DateTime('now');
 $todayKey    = $now->format('Y-m-d');
 $curYear     = $now->format('Y');
 $monthPrefix = $now->format('Y-m');
@@ -66,7 +64,7 @@ foreach ($commandsCfg as $c) {
   ];
 }
 
-$resp = ['tz' => $tz !== '' ? $tz : 'UTC', 'commands' => $out, 'lastSyncTs' => $counts['lastExecTs'] ?? null];
+$resp = ['tz' => date_default_timezone_get(), 'commands' => $out, 'lastSyncTs' => $counts['lastExecTs'] ?? null];
 
 // Relay-side denial breakdown + reconciliation (licensed; relay returns
 // detailed:false on free). Best-effort - the dashboard works without it.
